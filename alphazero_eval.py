@@ -14,7 +14,7 @@ import torch
 from alphazero_mcts import AlphaZeroMCTS, terminal_value
 from alphazero_net import AlphaZeroResNet, get_legal_moves
 from alphazero_train import load_checkpoint
-from nmm_engine4 import NMMGrandmasterEngine4
+from nmm_engine4 import NMMGrandmasterEngine4, bitboards_to_str, popcount
 
 
 def _generate_opening_state(opening_plies: int, seed: int) -> Tuple[int, int, int, int, bool, int]:
@@ -51,6 +51,7 @@ def play_eval_game(
     minimax_time: float = 5.0,
     max_plies: int = 120,
     start_state: Optional[Tuple[int, int, int, int, bool, int]] = None,
+    transcript: Optional[list] = None,
 ) -> str:
     """
     Play one full game from start_state (or empty board with 9 drops each).
@@ -66,22 +67,37 @@ def play_eval_game(
         state_key = (my_bb, opp_bb, my_drops, opp_drops, white_to_move)
         history[state_key] += 1
         if history[state_key] >= 3:
+            if transcript is not None:
+                transcript.append(f"  -> Draw by 3-fold repetition at ply {ply}")
             return "Draw"
 
         current_is_az = (white_to_move == az_is_white)
         term = terminal_value(my_bb, opp_bb, my_drops, opp_drops)
         if term is not None:
-            if term > 0:
-                return "AZ" if current_is_az else "Minimax"
-            return "Minimax" if current_is_az else "AZ"
+            res = ("AZ" if current_is_az else "Minimax") if term > 0 else ("Minimax" if current_is_az else "AZ")
+            if transcript is not None:
+                transcript.append(f"  -> Terminal ({res}) at ply {ply}")
+            return res
 
+        info_str = ""
         if current_is_az:
-            move, _ = mcts.select_move(
-                my_bb, opp_bb, my_drops, opp_drops,
-                ply=ply,
-                temperature=0.0,
-                add_noise=False,
-            )
+            if transcript is not None:
+                from alphazero_game import encode_move
+                pi, moves, root = mcts.search(my_bb, opp_bb, my_drops, opp_drops, ply=ply, add_noise=False)
+                if moves:
+                    best_aid = max(moves.keys(), key=lambda a: root.children[a].visit_count)
+                    move = moves[best_aid]
+                    q_val = -root.children[best_aid].q_value(mcts.virtual_loss)
+                    info_str = f"q={q_val:+.3f} v={root.children[best_aid].visit_count}/{mcts.num_simulations}"
+                else:
+                    move = None
+            else:
+                move, _ = mcts.select_move(
+                    my_bb, opp_bb, my_drops, opp_drops,
+                    ply=ply,
+                    temperature=0.0,
+                    add_noise=False,
+                )
         else:
             minimax_engine.iterative_deepening(
                 my_bb, opp_bb, my_drops, opp_drops,
@@ -89,11 +105,26 @@ def play_eval_game(
                 time_allowed=minimax_time,
             )
             move = minimax_engine.best_root_move
+            info_str = f"d={minimax_depth}"
 
         if move is None:
-            return "Minimax" if current_is_az else "AZ"
+            res = "Minimax" if current_is_az else "AZ"
+            if transcript is not None:
+                transcript.append(f"  -> No legal move ({res}) at ply {ply}")
+            return res
 
-        new_my, new_opp, _, _, _ = move
+        new_my, new_opp, is_cap, src, dst = move
+        if transcript is not None:
+            w_bb, b_bb = (new_my, new_opp) if white_to_move else (new_opp, new_my)
+            side = "W" if white_to_move else "B"
+            who = "AZ" if current_is_az else "MM"
+            cap_str = f" x{(opp_bb & ~new_opp).bit_length() - 1}" if is_cap else ""
+            src_str = "drop" if src < 0 else str(src)
+            transcript.append(
+                f"  ply {ply:3d} [{side}/{who}] {src_str}->{dst}{cap_str} ({info_str}) | "
+                f"W:{popcount(w_bb)} B:{popcount(b_bb)} | {bitboards_to_str(w_bb, b_bb)}"
+            )
+
         next_my_drops = opp_drops
         next_opp_drops = my_drops - 1 if my_drops > 0 else 0
 
@@ -102,6 +133,8 @@ def play_eval_game(
         white_to_move = not white_to_move
         ply += 1
 
+    if transcript is not None:
+        transcript.append(f"  -> Draw by max_plies ({max_plies})")
     return "Draw"
 
 
@@ -164,6 +197,7 @@ def evaluate_vs_minimax(
     opening_plies: int = 0,
     opening_seed: int = 42,
     use_ema: bool = True,
+    log_games: str = "",
 ) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if os.path.exists(checkpoint_path):
@@ -186,31 +220,44 @@ def evaluate_vs_minimax(
     minimax_wins = 0
     draws = 0
 
+    log_handle = open(log_games, "w", encoding="utf-8") if log_games else None
     t0 = time.perf_counter()
-    for game_idx in range(num_games):
-        az_is_white = (game_idx % 2 == 0)
-        start_state = (
-            _generate_opening_state(opening_plies, opening_seed + (game_idx // 2))
-            if opening_plies > 0
-            else None
-        )
-        result = play_eval_game(
-            mcts,
-            minimax_engine,
-            az_is_white=az_is_white,
-            minimax_depth=minimax_depth,
-            minimax_time=minimax_time,
-            start_state=start_state,
-        )
-        if result == "AZ":
-            az_wins += 1
-        elif result == "Minimax":
-            minimax_wins += 1
-        else:
-            draws += 1
+    try:
+        for game_idx in range(num_games):
+            az_is_white = (game_idx % 2 == 0)
+            start_state = (
+                _generate_opening_state(opening_plies, opening_seed + (game_idx // 2))
+                if opening_plies > 0
+                else None
+            )
+            transcript = [] if log_handle is not None else None
+            result = play_eval_game(
+                mcts,
+                minimax_engine,
+                az_is_white=az_is_white,
+                minimax_depth=minimax_depth,
+                minimax_time=minimax_time,
+                start_state=start_state,
+                transcript=transcript,
+            )
+            if result == "AZ":
+                az_wins += 1
+            elif result == "Minimax":
+                minimax_wins += 1
+            else:
+                draws += 1
 
-        side = "White" if az_is_white else "Black"
-        print(f"  Game {game_idx + 1}/{num_games} (AZ={side}): {result}", flush=True)
+            side = "White" if az_is_white else "Black"
+            print(f"  Game {game_idx + 1}/{num_games} (AZ={side}): {result}", flush=True)
+            if log_handle is not None:
+                log_handle.write(f"=== Game {game_idx + 1}/{num_games} (AZ={side}) -> {result} ===\n")
+                for line in transcript:
+                    log_handle.write(line + "\n")
+                log_handle.write("\n")
+                log_handle.flush()
+    finally:
+        if log_handle is not None:
+            log_handle.close()
 
     elapsed = time.perf_counter() - t0
     score = az_wins + 0.5 * draws
@@ -310,6 +357,7 @@ if __name__ == "__main__":
     parser.add_argument("--opening-plies", type=int, default=0, help="Random opening plies (paired across White/Black)")
     parser.add_argument("--opening-seed", type=int, default=42)
     parser.add_argument("--no-ema", action="store_true", help="Ignore ema_state_dict if present in checkpoint")
+    parser.add_argument("--log-games", type=str, default="", help="Optional path to write move-by-move game transcripts")
     args = parser.parse_args()
 
     if args.vs_checkpoint:
@@ -323,6 +371,7 @@ if __name__ == "__main__":
             opening_plies=args.opening_plies,
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
+            log_games=args.log_games,
         )
     else:
         evaluate_vs_minimax(
@@ -336,4 +385,5 @@ if __name__ == "__main__":
             opening_plies=args.opening_plies,
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
+            log_games=args.log_games,
         )
