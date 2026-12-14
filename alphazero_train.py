@@ -109,11 +109,10 @@ class EMAModel:
         for p in self.model.parameters():
             p.requires_grad_(False)
 
-    @torch.no_grad() if False else (lambda fn: fn)
-    def update(self, model: AlphaZeroResNet) -> None:
+    def update(self, model: AlphaZeroResNet, step: int = None) -> None:
         import torch
         with torch.no_grad():
-            d = self.decay
+            d = self.decay if step is None else min(self.decay, (1.0 + step) / (10.0 + step))
             for ema_p, p in zip(self.model.parameters(), model.parameters()):
                 ema_p.data.mul_(d).add_(p.data, alpha=1.0 - d)
             for ema_b, b in zip(self.model.buffers(), model.buffers()):
@@ -465,7 +464,7 @@ def train_alphazero(
                         device=device,
                     )
                 if ema_model is not None:
-                    ema_model.update(model)
+                    ema_model.update(model, step=it)
 
             save_checkpoint(
                 model,
