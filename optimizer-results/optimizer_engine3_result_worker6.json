@@ -1,0 +1,17 @@
+{
+    "worker_id": 6,
+    "iteration": 1,
+    "features": [
+        "material",
+        "centrality",
+        "mobility"
+    ],
+    "weights": {
+        "material": 481,
+        "centrality": 0,
+        "mobility": 39
+    },
+    "best_score": 35,
+    "best_generation": 2,
+    "timestamp": 1777811091.9069433
+}

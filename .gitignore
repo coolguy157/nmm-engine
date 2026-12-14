@@ -1,0 +1,28 @@
+# Virtual environments & build artifacts
+.venv/
+venv/
+build/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Compiled Cython binaries & generated C sources
+*.pyd
+*.so
+*.obj
+*.exp
+*.lib
+nmm_engine3_c.c
+nmm_engine4_c.c
+
+# Logs, profiles & large temporary data
+*.prof
+*.err
+*.out
+*.log
+opening_book_test.pickle*
+
+# Checkpoints & training outputs
+checkpoints/*.pt
+checkpoints/*.npz
+checkpoints/*.jsonl

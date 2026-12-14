@@ -1,0 +1,13 @@
+{
+    "worker_id": 10,
+    "iteration": 1,
+    "features": [
+        "material"
+    ],
+    "weights": {
+        "material": 786
+    },
+    "best_score": 36,
+    "best_generation": 2,
+    "timestamp": 1777809365.3776507
+}

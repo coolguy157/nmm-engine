@@ -1,0 +1,15 @@
+{
+    "worker_id": 11,
+    "iteration": 1,
+    "features": [
+        "material",
+        "forks"
+    ],
+    "weights": {
+        "material": 1214,
+        "forks": 196
+    },
+    "best_score": 34,
+    "best_generation": 1,
+    "timestamp": 1777812864.7034924
+}

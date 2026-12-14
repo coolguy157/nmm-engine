@@ -1,0 +1,21 @@
+{
+    "worker_id": 8,
+    "iteration": 1,
+    "features": [
+        "material",
+        "potential_mills_base",
+        "forks",
+        "centrality",
+        "mobility"
+    ],
+    "weights": {
+        "material": 790,
+        "potential_mills_base": 46,
+        "forks": 161,
+        "centrality": 2,
+        "mobility": 18
+    },
+    "best_score": 35,
+    "best_generation": 1,
+    "timestamp": 1777811975.5985131
+}

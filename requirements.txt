@@ -1,0 +1,7 @@
+numpy>=1.26.0
+cython>=3.0.0
+setuptools>=68.0.0
+wheel>=0.41.0
+# Install PyTorch with CUDA on the workstation:
+# pip install torch --index-url https://download.pytorch.org/whl/cu124
+torch>=2.2.0
