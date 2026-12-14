@@ -169,10 +169,7 @@ cpdef list generate_midgame_moves_c(unsigned long long my_bb, unsigned long long
 					# All opponent pieces are in mills; no capture is legal
 					moves.append((new_my, opp_bb, False, src, dst))
 			else:
-				# All opponent pieces are in mills; no capture is legal
 				moves.append((new_my, opp_bb, False, src, dst))
-		else:
-			moves.append((new_my, opp_bb, False, src, dst))
 
 	return moves
 
