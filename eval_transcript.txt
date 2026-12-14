@@ -1,0 +1,100 @@
+=== Game 1/4 (AZ=White) -> Minimax ===
+  ply   4 [W/AZ] drop->4 (q=+0.022 v=10/160) | W:3 B:2 | WxxBWxxxxxBxxxxxxxxxWxx
+  ply   5 [B/MM] drop->8 (d=7) | W:3 B:3 | WxxBWxxxBxBxxxxxxxxxWxx
+  ply   6 [W/AZ] drop->1 (q=+0.022 v=10/160) | W:4 B:3 | WWxBWxxxBxBxxxxxxxxxWxx
+  ply   7 [B/MM] drop->9 x0 (d=7) | W:3 B:4 | xWxBWxxxBBBxxxxxxxxxWxx
+  ply   8 [W/AZ] drop->0 (q=+0.022 v=10/160) | W:4 B:4 | WWxBWxxxBBBxxxxxxxxxWxx
+  ply   9 [B/MM] drop->17 x20 (d=7) | W:3 B:5 | WWxBWxxxBBBxxxxxxBxxxxx
+  ply  10 [W/AZ] drop->19 (q=+0.016 v=18/160) | W:4 B:5 | WWxBWxxxBBBxxxxxxBxWxxx
+  ply  11 [B/MM] drop->2 (d=7) | W:4 B:6 | WWBBWxxxBBBxxxxxxBxWxxx
+  ply  12 [W/AZ] drop->6 (q=+0.009 v=18/160) | W:5 B:6 | WWBBWxWxBBBxxxxxxBxWxxx
+  ply  13 [B/MM] drop->5 (d=7) | W:5 B:7 | WWBBWBWxBBBxxxxxxBxWxxx
+  ply  14 [W/AZ] drop->12 (q=+0.013 v=19/160) | W:6 B:7 | WWBBWBWxBBBxWxxxxBxWxxx
+  ply  15 [B/MM] drop->7 x4 (d=7) | W:5 B:8 | WWBBxBWBBBBxWxxxxBxWxxx
+  ply  16 [W/AZ] drop->20 (q=+0.013 v=19/160) | W:6 B:8 | WWBBxBWBBBBxWxxxxBxWWxx
+  ply  17 [B/MM] drop->4 x6 (d=7) | W:5 B:9 | WWBBBBxBBBBxWxxxxBxWWxx
+  ply  18 [W/AZ] 12->11 (q=-0.014 v=30/160) | W:5 B:9 | WWBBBBxBBBBWxxxxxBxWWxx
+  ply  19 [B/MM] 17->14 (d=7) | W:5 B:9 | WWBBBBxBBBBWxxBxxxxWWxx
+  ply  20 [W/AZ] 11->12 (q=+0.013 v=24/160) | W:5 B:9 | WWBBBBxBBBBxWxBxxxxWWxx
+  ply  21 [B/MM] 3->6 x0 (d=7) | W:4 B:9 | xWBxBBBBBBBxWxBxxxxWWxx
+  ply  22 [W/AZ] 1->0 (q=+0.013 v=20/160) | W:4 B:9 | WxBxBBBBBBBxWxBxxxxWWxx
+  ply  23 [B/MM] 6->3 x0 (d=7) | W:3 B:9 | xxBBBBxBBBBxWxBxxxxWWxx
+  ply  24 [W/AZ] 12->0 (q=+0.019 v=7/160) | W:3 B:9 | WxBBBBxBBBBxxxBxxxxWWxx
+  ply  25 [B/MM] 14->17 x0 (d=7) | W:2 B:9 | xxBBBBxBBBBxxxxxxBxWWxx
+  -> Terminal (Minimax) at ply 26
+
+=== Game 2/4 (AZ=Black) -> Minimax ===
+  ply   4 [W/MM] drop->8 x3 (d=7) | W:3 B:1 | WxxxxxxxWxBxxxxxxxxxWxx
+  ply   5 [B/AZ] drop->4 (q=+0.022 v=10/160) | W:3 B:2 | WxxxBxxxWxBxxxxxxxxxWxx
+  ply   6 [W/MM] drop->2 (d=7) | W:4 B:2 | WxWxBxxxWxBxxxxxxxxxWxx
+  ply   7 [B/AZ] drop->1 (q=+0.022 v=10/160) | W:4 B:3 | WBWxBxxxWxBxxxxxxxxxWxx
+  ply   8 [W/MM] drop->5 (d=7) | W:5 B:3 | WBWxBWxxWxBxxxxxxxxxWxx
+  ply   9 [B/AZ] drop->19 (q=+0.021 v=17/160) | W:5 B:4 | WBWxBWxxWxBxxxxxxxxBWxx
+  ply  10 [W/MM] drop->22 (d=7) | W:6 B:4 | WBWxBWxxWxBxxxxxxxxBWxW
+  ply  11 [B/AZ] drop->12 (q=+0.022 v=19/160) | W:6 B:5 | WBWxBWxxWxBxBxxxxxxBWxW
+  ply  12 [W/MM] drop->7 x1 (d=7) | W:7 B:4 | WxWxBWxWWxBxBxxxxxxBWxW
+  ply  13 [B/AZ] drop->6 (q=+0.022 v=18/160) | W:7 B:5 | WxWxBWBWWxBxBxxxxxxBWxW
+  ply  14 [W/MM] drop->21 x6 (d=7) | W:8 B:4 | WxWxBWxWWxBxBxxxxxxBWWW
+  ply  15 [B/AZ] drop->6 (q=+0.022 v=18/160) | W:8 B:5 | WxWxBWBWWxBxBxxxxxxBWWW
+  ply  16 [W/MM] drop->13 x6 (d=7) | W:9 B:4 | WxWxBWxWWxBxBWxxxxxBWWW
+  ply  17 [B/AZ] drop->6 (q=-0.008 v=19/160) | W:9 B:5 | WxWxBWBWWxBxBWxxxxxBWWW
+  ply  18 [W/MM] 0->3 (d=7) | W:9 B:5 | xxWWBWBWWxBxBWxxxxxBWWW
+  ply  19 [B/AZ] 4->1 (q=-0.005 v=30/160) | W:9 B:5 | xBWWxWBWWxBxBWxxxxxBWWW
+  ply  20 [W/MM] 20->17 (d=7) | W:9 B:5 | xBWWxWBWWxBxBWxxxWxBxWW
+  ply  21 [B/AZ] 10->14 (q=+0.006 v=29/160) | W:9 B:5 | xBWWxWBWWxxxBWBxxWxBxWW
+  ply  22 [W/MM] 8->20 x19 (d=7) | W:9 B:4 | xBWWxWBWxxxxBWBxxWxxWWW
+  ply  23 [B/AZ] 12->19 (q=-0.009 v=30/160) | W:9 B:4 | xBWWxWBWxxxxxWBxxWxBWWW
+  ply  24 [W/MM] 21->18 (d=7) | W:9 B:4 | xBWWxWBWxxxxxWBxxWWBWxW
+  ply  25 [B/AZ] 19->12 (q=+0.006 v=29/160) | W:9 B:4 | xBWWxWBWxxxxBWBxxWWxWxW
+  ply  26 [W/MM] 22->19 x1 (d=7) | W:9 B:3 | xxWWxWBWxxxxBWBxxWWWWxx
+  ply  27 [B/AZ] 14->0 (q=+0.019 v=7/160) | W:9 B:3 | BxWWxWBWxxxxBWxxxWWWWxx
+  ply  28 [W/MM] 19->22 x0 (d=7) | W:9 B:2 | xxWWxWBWxxxxBWxxxWWxWxW
+  -> Terminal (Minimax) at ply 29
+
+=== Game 3/4 (AZ=White) -> Minimax ===
+  ply   4 [W/AZ] drop->0 (q=+0.022 v=10/160) | W:3 B:2 | WWxxxWxxxxBxxxxxxBxxxxx
+  ply   5 [B/MM] drop->2 (d=7) | W:3 B:3 | WWBxxWxxxxBxxxxxxBxxxxx
+  ply   6 [W/AZ] drop->3 (q=+0.022 v=10/160) | W:4 B:3 | WWBWxWxxxxBxxxxxxBxxxxx
+  ply   7 [B/MM] drop->6 (d=7) | W:4 B:4 | WWBWxWBxxxBxxxxxxBxxxxx
+  ply   8 [W/AZ] drop->7 (q=+0.022 v=10/160) | W:5 B:4 | WWBWxWBWxxBxxxxxxBxxxxx
+  ply   9 [B/MM] drop->14 x3 (d=7) | W:4 B:5 | WWBxxWBWxxBxxxBxxBxxxxx
+  ply  10 [W/AZ] drop->19 (q=+0.022 v=18/160) | W:5 B:5 | WWBxxWBWxxBxxxBxxBxWxxx
+  ply  11 [B/MM] drop->20 x5 (d=7) | W:4 B:6 | WWBxxxBWxxBxxxBxxBxWBxx
+  ply  12 [W/AZ] drop->4 (q=+0.009 v=18/160) | W:5 B:6 | WWBxWxBWxxBxxxBxxBxWBxx
+  ply  13 [B/MM] drop->22 (d=7) | W:5 B:7 | WWBxWxBWxxBxxxBxxBxWBxB
+  ply  14 [W/AZ] drop->12 (q=+0.020 v=20/160) | W:6 B:7 | WWBxWxBWxxBxWxBxxBxWBxB
+  ply  15 [B/MM] drop->5 (d=7) | W:6 B:8 | WWBxWBBWxxBxWxBxxBxWBxB
+  ply  16 [W/AZ] drop->3 (q=+0.017 v=20/160) | W:7 B:8 | WWBWWBBWxxBxWxBxxBxWBxB
+  ply  17 [B/MM] drop->13 x7 (d=7) | W:6 B:9 | WWBWWBBxxxBxWBBxxBxWBxB
+  ply  18 [W/AZ] 3->9 (q=-0.009 v=37/160) | W:6 B:9 | WWBxWBBxxWBxWBBxxBxWBxB
+  ply  19 [B/MM] 6->7 x19 (d=7) | W:5 B:9 | WWBxWBxBxWBxWBBxxBxxBxB
+  ply  20 [W/AZ] 9->3 (q=-0.000 v=29/160) | W:5 B:9 | WWBWWBxBxxBxWBBxxBxxBxB
+  ply  21 [B/MM] 20->8 (d=7) | W:5 B:9 | WWBWWBxBBxBxWBBxxBxxxxB
+  ply  22 [W/AZ] 3->6 (q=-0.005 v=41/160) | W:5 B:9 | WWBxWBWBBxBxWBBxxBxxxxB
+  ply  23 [B/MM] 17->9 x12 (d=7) | W:4 B:9 | WWBxWBWBBBBxxBBxxxxxxxB
+  ply  24 [W/AZ] 0->3 (q=-0.525 v=67/160) | W:4 B:9 | xWBWWBWBBBBxxBBxxxxxxxB
+  ply  25 [B/MM] 8->0 (d=7) | W:4 B:9 | BWBWWBWBxBBxxBBxxxxxxxB
+  -> Terminal (Minimax) at ply 26
+
+=== Game 4/4 (AZ=Black) -> Minimax ===
+  ply   4 [W/MM] drop->2 (d=7) | W:3 B:2 | xWWxxWxxxxBxxxxxxBxxxxx
+  ply   5 [B/AZ] drop->0 (q=+0.022 v=10/160) | W:3 B:3 | BWWxxWxxxxBxxxxxxBxxxxx
+  ply   6 [W/MM] drop->7 x0 (d=7) | W:4 B:2 | xWWxxWxWxxBxxxxxxBxxxxx
+  ply   7 [B/AZ] drop->0 (q=+0.022 v=10/160) | W:4 B:3 | BWWxxWxWxxBxxxxxxBxxxxx
+  ply   8 [W/MM] drop->22 (d=7) | W:5 B:3 | BWWxxWxWxxBxxxxxxBxxxxW
+  ply   9 [B/AZ] drop->19 (q=+0.018 v=18/160) | W:5 B:4 | BWWxxWxWxxBxxxxxxBxBxxW
+  ply  10 [W/MM] drop->16 (d=7) | W:6 B:4 | BWWxxWxWxxBxxxxxWBxBxxW
+  ply  11 [B/AZ] drop->12 (q=+0.021 v=17/160) | W:6 B:5 | BWWxxWxWxxBxBxxxWBxBxxW
+  ply  12 [W/MM] drop->11 x19 (d=7) | W:7 B:4 | BWWxxWxWxxBWBxxxWBxxxxW
+  ply  13 [B/AZ] drop->4 (q=+0.019 v=19/160) | W:7 B:5 | BWWxBWxWxxBWBxxxWBxxxxW
+  ply  14 [W/MM] drop->19 x12 (d=7) | W:8 B:4 | BWWxBWxWxxBWxxxxWBxWxxW
+  ply  15 [B/AZ] drop->6 (q=+0.022 v=19/160) | W:8 B:5 | BWWxBWBWxxBWxxxxWBxWxxW
+  ply  16 [W/MM] drop->12 x6 (d=7) | W:9 B:4 | BWWxBWxWxxBWWxxxWBxWxxW
+  ply  17 [B/AZ] drop->6 (q=+0.017 v=20/160) | W:9 B:5 | BWWxBWBWxxBWWxxxWBxWxxW
+  ply  18 [W/MM] 12->13 x0 (d=7) | W:9 B:4 | xWWxBWBWxxBWxWxxWBxWxxW
+  ply  19 [B/AZ] 4->3 (q=+0.017 v=27/160) | W:9 B:4 | xWWBxWBWxxBWxWxxWBxWxxW
+  ply  20 [W/MM] 5->12 x3 (d=7) | W:9 B:3 | xWWxxxBWxxBWWWxxWBxWxxW
+  ply  21 [B/AZ] 6->0 (q=+0.018 v=6/160) | W:9 B:3 | BWWxxxxWxxBWWWxxWBxWxxW
+  ply  22 [W/MM] 2->5 x0 (d=7) | W:9 B:2 | xWxxxWxWxxBWWWxxWBxWxxW
+  -> Terminal (Minimax) at ply 23
+
