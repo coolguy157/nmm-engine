@@ -4,17 +4,19 @@ and AlphaZeroResNet policy/value evaluation.
 """
 
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 import numpy as np
 
-from alphazero_net import (
+from alphazero_game import (
     ACTION_SIZE,
-    AlphaZeroResNet,
     encode_move,
     encode_state,
     get_legal_moves,
     popcount,
 )
+
+if TYPE_CHECKING:
+    from alphazero_net import AlphaZeroResNet
 
 try:
     import tablebase as _tb
@@ -119,7 +121,7 @@ class AlphaZeroMCTS:
 
     def __init__(
         self,
-        model: AlphaZeroResNet,
+        model: "AlphaZeroResNet",
         num_simulations: int = 100,
         c_puct: float = 1.5,
         dirichlet_alpha: float = 0.3,

@@ -3,25 +3,26 @@ AlphaZero training pipeline: self-play transition generation, replay buffer,
 and policy/value optimization for AlphaZeroResNet.
 """
 
+from __future__ import annotations
+
 import argparse
 from collections import deque
 import concurrent.futures
 import copy
 import json
 import multiprocessing as mp
+from multiprocessing.connection import wait as mp_wait
 import os
 import queue
 import random
 import shutil
-import threading
 import time
 from typing import Deque, Tuple
 import numpy as np
-import torch
-import torch.nn.functional as F
 
+from alphazero_game import ACTION_SIZE, NUM_PLANES
+from alphazero_gpu_worker import gpu_worker_loop
 from alphazero_mcts import AlphaZeroMCTS
-from alphazero_net import AlphaZeroResNet, NUM_PLANES, ACTION_SIZE
 from alphazero_selfplay import Transition, play_dagger_game, play_selfplay_game
 
 
@@ -38,6 +39,7 @@ class ReplayBuffer:
         return len(self.buffer)
 
     def sample(self, batch_size: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        import torch
         batch = random.sample(self.buffer, min(batch_size, len(self.buffer)))
         states = torch.from_numpy(np.stack([b[0] for b in batch]).astype(np.float32))
         pis_np = np.zeros((len(batch), ACTION_SIZE), dtype=np.float32)
@@ -58,9 +60,13 @@ def train_epoch(
     replay_buffer: ReplayBuffer,
     batch_size: int = 64,
     steps: int = 20,
-    device: torch.device = torch.device("cpu"),
+    device=None,
 ) -> Tuple[float, float, float]:
     """Run gradient steps over replay buffer samples; return (total_loss, policy_loss, value_loss)."""
+    import torch
+    import torch.nn.functional as F
+    if device is None:
+        device = torch.device("cpu")
     model.train()
     total_loss_sum = 0.0
     policy_loss_sum = 0.0
@@ -103,16 +109,18 @@ class EMAModel:
         for p in self.model.parameters():
             p.requires_grad_(False)
 
-    @torch.no_grad()
+    @torch.no_grad() if False else (lambda fn: fn)
     def update(self, model: AlphaZeroResNet) -> None:
-        d = self.decay
-        for ema_p, p in zip(self.model.parameters(), model.parameters()):
-            ema_p.data.mul_(d).add_(p.data, alpha=1.0 - d)
-        for ema_b, b in zip(self.model.buffers(), model.buffers()):
-            if ema_b.is_floating_point():
-                ema_b.data.mul_(d).add_(b.data, alpha=1.0 - d)
-            else:
-                ema_b.copy_(b)
+        import torch
+        with torch.no_grad():
+            d = self.decay
+            for ema_p, p in zip(self.model.parameters(), model.parameters()):
+                ema_p.data.mul_(d).add_(p.data, alpha=1.0 - d)
+            for ema_b, b in zip(self.model.buffers(), model.buffers()):
+                if ema_b.is_floating_point():
+                    ema_b.data.mul_(d).add_(b.data, alpha=1.0 - d)
+                else:
+                    ema_b.copy_(b)
 
     def state_dict(self):
         return self.model.state_dict()
@@ -131,6 +139,7 @@ def save_checkpoint(
     ema_model: EMAModel = None,
     best_score_rate: float = -1.0,
 ) -> None:
+    import torch
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     payload = {
         "model_state_dict": model.state_dict(),
@@ -159,9 +168,13 @@ def _infer_policy_mode(ckpt: dict) -> str:
 
 def load_checkpoint(
     path: str,
-    device: torch.device = torch.device("cpu"),
+    device=None,
     use_ema: bool = True,
 ) -> AlphaZeroResNet:
+    import torch
+    from alphazero_net import AlphaZeroResNet
+    if device is None:
+        device = torch.device("cpu")
     ckpt = torch.load(path, map_location=device, weights_only=True)
     model = AlphaZeroResNet(
         in_channels=ckpt.get("in_channels", NUM_PLANES),
@@ -181,101 +194,6 @@ def load_checkpoint(
 _WORKER_MODEL = None
 _WORKER_CFG = None
 _WORKER_TEACHER = None
-_WORKER_PROXY = None
-
-
-class RemoteModelProxy:
-    """Routes MCTS predict/predict_batch calls from a CPU worker to the GPU inference server."""
-
-    def __init__(self, worker_id: int, req_queue, reply_queue):
-        self.worker_id = worker_id
-        self.req_queue = req_queue
-        self.reply_queue = reply_queue
-
-    def predict(self, state_planes: np.ndarray) -> Tuple[np.ndarray, float]:
-        logits_b, vals_b = self.predict_batch(state_planes[None, ...])
-        return logits_b[0], float(vals_b[0])
-
-    def predict_batch(self, states_planes: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        self.req_queue.put((self.worker_id, states_planes))
-        return self.reply_queue.get()
-
-
-def _init_gpu_worker(req_queue, reply_queues, id_counter, id_lock):
-    global _WORKER_PROXY
-    with id_lock:
-        wid = id_counter.value
-        id_counter.value += 1
-    _WORKER_PROXY = RemoteModelProxy(wid, req_queue, reply_queues[wid])
-
-
-def _gpu_selfplay_worker(args):
-    global _WORKER_TEACHER, _WORKER_PROXY
-    (
-        sims,
-        batch_size_mcts,
-        use_tablebase,
-        is_dagger,
-        dagger_depth,
-        dagger_time,
-        az_is_white,
-        seed,
-    ) = args
-    np.random.seed(seed)
-    random.seed(seed)
-    mcts = AlphaZeroMCTS(
-        _WORKER_PROXY,
-        num_simulations=sims,
-        batch_size=batch_size_mcts,
-        use_tablebase=use_tablebase,
-    )
-    if is_dagger:
-        if _WORKER_TEACHER is None:
-            from nmm_engine4 import NMMGrandmasterEngine4
-            _WORKER_TEACHER = NMMGrandmasterEngine4()
-        transitions, _ = play_dagger_game(
-            mcts,
-            _WORKER_TEACHER,
-            teacher_depth=dagger_depth,
-            teacher_time=dagger_time,
-            az_is_white=az_is_white,
-        )
-    else:
-        transitions, _ = play_selfplay_game(mcts)
-    return transitions
-
-
-def _inference_server_loop(
-    model: AlphaZeroResNet,
-    req_queue,
-    reply_queues,
-    stop_event: threading.Event,
-    max_batch: int = 512,
-) -> None:
-    while not stop_event.is_set():
-        try:
-            first = req_queue.get(timeout=0.05)
-        except queue.Empty:
-            continue
-
-        batch_items = [first]
-        total_states = first[1].shape[0]
-        while total_states < max_batch:
-            try:
-                nxt = req_queue.get_nowait()
-                batch_items.append(nxt)
-                total_states += nxt[1].shape[0]
-            except queue.Empty:
-                break
-
-        states_np = np.concatenate([item[1] for item in batch_items], axis=0)
-        logits_all, vals_all = model.predict_batch(states_np)
-
-        offset = 0
-        for wid, arr in batch_items:
-            n = arr.shape[0]
-            reply_queues[wid].put((logits_all[offset:offset + n], vals_all[offset:offset + n]))
-            offset += n
 
 
 def _selfplay_worker(args):
@@ -294,6 +212,8 @@ def _selfplay_worker(args):
         az_is_white,
         seed,
     ) = args
+    import torch
+    from alphazero_net import AlphaZeroResNet
     torch.set_num_threads(1)
     np.random.seed(seed)
     random.seed(seed)
@@ -356,6 +276,8 @@ def train_alphazero(
     buffer_capacity: int = 200_000,
     gpu_server: bool = False,
 ) -> AlphaZeroResNet:
+    import torch
+    from alphazero_net import AlphaZeroResNet
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     start_iter = 1
     total_transitions = 0
@@ -407,25 +329,27 @@ def train_alphazero(
         return model
 
     use_gpu_server = (workers > 1) and (gpu_server or device.type == "cuda")
-    req_queue = None
-    reply_queues = None
+    task_q = None
+    result_q = None
+    main_conns = []
+    gpu_procs = []
+    executor = None
+
     if use_gpu_server:
         ctx = mp.get_context("spawn")
-        req_queue = ctx.Queue()
-        reply_queues = [ctx.Queue() for _ in range(workers)]
-        id_counter = ctx.Value("i", 0)
-        id_lock = ctx.Lock()
-        executor = concurrent.futures.ProcessPoolExecutor(
-            max_workers=workers,
-            mp_context=ctx,
-            initializer=_init_gpu_worker,
-            initargs=(req_queue, reply_queues, id_counter, id_lock),
-        )
-        print(f"[Server] Centralized inference server enabled ({workers} CPU workers -> {device})", flush=True)
+        task_q = ctx.Queue()
+        result_q = ctx.Queue()
+        for wid in range(workers):
+            w_conn, m_conn = ctx.Pipe(duplex=True)
+            p = ctx.Process(target=gpu_worker_loop, args=(wid, w_conn, task_q, result_q))
+            p.start()
+            w_conn.close()
+            main_conns.append(m_conn)
+            gpu_procs.append(p)
+        print(f"[Server] Pipe-based inference server enabled ({workers} CPU workers -> {device})", flush=True)
     elif workers > 1:
         executor = concurrent.futures.ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=200)
-    else:
-        executor = None
+
     try:
         for it in range(start_iter, iterations + 1):
             t0 = time.perf_counter()
@@ -433,34 +357,56 @@ def train_alphazero(
             actor_model = ema_model.model if ema_model is not None else model
 
             num_dagger = int(round(games_per_iter * dagger_ratio))
-            if executor is not None and use_gpu_server:
-                stop_event = threading.Event()
-                srv_thread = threading.Thread(
-                    target=_inference_server_loop,
-                    args=(actor_model, req_queue, reply_queues, stop_event),
-                    daemon=True,
-                )
-                srv_thread.start()
-                try:
-                    tasks = [
-                        (
-                            num_simulations,
-                            batch_size_mcts,
-                            use_tablebase,
-                            g < num_dagger,
-                            dagger_depth,
-                            dagger_time,
-                            (g % 2 == 0),
-                            it * 10000 + g,
-                        )
-                        for g in range(games_per_iter)
-                    ]
-                    for game_trans in executor.map(_gpu_selfplay_worker, tasks):
+            if use_gpu_server:
+                for g in range(games_per_iter):
+                    task_q.put((
+                        num_simulations,
+                        batch_size_mcts,
+                        use_tablebase,
+                        g < num_dagger,
+                        dagger_depth,
+                        dagger_time,
+                        (g % 2 == 0),
+                        it * 10000 + g,
+                    ))
+
+                completed = 0
+                while completed < games_per_iter:
+                    while True:
+                        try:
+                            game_trans = result_q.get_nowait()
+                        except queue.Empty:
+                            break
                         replay_buffer.extend(game_trans)
                         iter_transitions += len(game_trans)
-                finally:
-                    stop_event.set()
-                    srv_thread.join(timeout=2.0)
+                        completed += 1
+                        if completed % 16 == 0 or completed == games_per_iter:
+                            print(
+                                f"  [Iter {it}] games {completed}/{games_per_iter} ({time.perf_counter() - t0:.1f}s)",
+                                flush=True,
+                            )
+
+                    if completed >= games_per_iter:
+                        break
+
+                    ready = mp_wait(main_conns, timeout=0.01)
+                    if ready:
+                        batch_conns = []
+                        states_list = []
+                        total_states = 0
+                        for conn in ready:
+                            arr = conn.recv()
+                            batch_conns.append((conn, arr.shape[0]))
+                            states_list.append(arr)
+                            total_states += arr.shape[0]
+                            if total_states >= 512:
+                                break
+                        states_np = np.concatenate(states_list, axis=0)
+                        logits_all, vals_all = actor_model.predict_batch(states_np)
+                        offset = 0
+                        for conn, n in batch_conns:
+                            conn.send((logits_all[offset:offset + n], vals_all[offset:offset + n]))
+                            offset += n
             elif executor is not None:
                 cpu_state = {k: v.cpu() for k, v in actor_model.state_dict().items()}
                 tasks = [
@@ -568,6 +514,15 @@ def train_alphazero(
     finally:
         if executor is not None:
             executor.shutdown(wait=True)
+        if use_gpu_server:
+            for _ in gpu_procs:
+                task_q.put(None)
+            for p in gpu_procs:
+                p.join(timeout=5.0)
+                if p.is_alive():
+                    p.terminate()
+            for conn in main_conns:
+                conn.close()
 
     return model
 

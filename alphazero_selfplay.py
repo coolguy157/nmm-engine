@@ -7,13 +7,16 @@ from collections import defaultdict
 import os
 import random
 import time
-from typing import List, Tuple
+from typing import TYPE_CHECKING, List, Tuple
 import numpy as np
 
+from alphazero_game import encode_state, popcount
 from alphazero_mcts import AlphaZeroMCTS, terminal_value
-from alphazero_net import AlphaZeroResNet, encode_state, popcount
 from nmm_engine4 import FULL_BOARD_MASK, MILL_MASKS_BY_POS, NEIGHBORS_MASKS
 from nmm_engine4_c import generate_drop_moves_c, generate_midgame_moves_c
+
+if TYPE_CHECKING:
+    from alphazero_net import AlphaZeroResNet
 
 
 Transition = Tuple[np.ndarray, np.ndarray, float]
@@ -177,7 +180,7 @@ def play_dagger_game(
 
 
 def generate_selfplay_dataset(
-    model: AlphaZeroResNet,
+    model: "AlphaZeroResNet",
     num_games: int = 10,
     num_simulations: int = 50,
     max_plies: int = 120,
@@ -337,5 +340,6 @@ if __name__ == "__main__":
     if args.benchmark:
         benchmark_selfplay_speedup(args.games)
     else:
+        from alphazero_net import AlphaZeroResNet
         net = AlphaZeroResNet()
         generate_selfplay_dataset(net, num_games=args.games, num_simulations=25)
