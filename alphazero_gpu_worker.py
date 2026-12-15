@@ -33,6 +33,7 @@ def gpu_worker_loop(wid: int, pipe_conn, task_q, result_q) -> None:
         if task is None:
             break
         (
+            arch,
             sims,
             batch_size_mcts,
             use_tablebase,
@@ -49,6 +50,7 @@ def gpu_worker_loop(wid: int, pipe_conn, task_q, result_q) -> None:
             num_simulations=sims,
             batch_size=batch_size_mcts,
             use_tablebase=use_tablebase,
+            arch=arch,
         )
         if is_dagger:
             if teacher is None:

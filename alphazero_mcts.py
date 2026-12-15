@@ -11,6 +11,7 @@ from alphazero_game import (
     ACTION_SIZE,
     encode_move,
     encode_state,
+    encode_state_v2,
     get_legal_moves,
     popcount,
 )
@@ -130,6 +131,7 @@ class AlphaZeroMCTS:
         batch_size: int = 16,
         virtual_loss: float = 1.0,
         use_tablebase: bool = True,
+        arch: Optional[str] = None,
     ):
         self.model = model
         self.num_simulations = num_simulations
@@ -140,6 +142,8 @@ class AlphaZeroMCTS:
         self.batch_size = max(1, batch_size)
         self.virtual_loss = virtual_loss
         self.use_tablebase = use_tablebase and _TABLEBASE_AVAILABLE
+        self.arch = arch or getattr(model, "arch", "resnet")
+        self.encode_fn = encode_state_v2 if self.arch == "resmlp" else encode_state
 
     def _expand_with_eval(
         self,
@@ -189,7 +193,7 @@ class AlphaZeroMCTS:
             node.is_expanded = True
             return 0.0
 
-        state_planes = encode_state(node.my_bb, node.opp_bb, node.my_drops, node.opp_drops, node.ply)
+        state_planes = self.encode_fn(node.my_bb, node.opp_bb, node.my_drops, node.opp_drops, node.ply)
         logits, value = self.model.predict(state_planes)
         return self._expand_with_eval(node, legal_moves, logits, value, add_noise=add_noise)
 
@@ -271,7 +275,7 @@ class AlphaZeroMCTS:
             if pending_leaves:
                 leaf_items = list(pending_leaves.items())
                 states_batch = np.stack([
-                    encode_state(leaf.my_bb, leaf.opp_bb, leaf.my_drops, leaf.opp_drops, leaf.ply)
+                    self.encode_fn(leaf.my_bb, leaf.opp_bb, leaf.my_drops, leaf.opp_drops, leaf.ply)
                     for _, (leaf, _) in leaf_items
                 ]).astype(np.float32)
                 logits_batch, values_batch = self.model.predict_batch(states_batch)

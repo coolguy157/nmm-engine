@@ -8,6 +8,15 @@ import numpy as np
 
 from nmm_engine4_c import generate_drop_moves_c, generate_midgame_moves_c
 
+_MILL_INDICES = (
+    (0, 1, 2), (3, 4, 5), (8, 9, 10), (11, 12, 13), (14, 15, 16), (17, 18, 19), (20, 21, 22),
+    (0, 8, 20), (3, 9, 17), (6, 10, 14), (15, 18, 21), (7, 11, 16), (5, 12, 19), (2, 13, 22),
+    (0, 3, 6), (2, 5, 7), (14, 17, 20), (16, 19, 22),
+)
+_MILL_MASKS = tuple((1 << a) | (1 << b) | (1 << c) for a, b, c in _MILL_INDICES)
+
+STATE_V2_DIM = 23 * 6 + 5  # 143
+
 POS_TO_COORD: Tuple[Tuple[int, int], ...] = (
     (0, 0), (0, 3), (0, 6),          # 0, 1, 2
     (1, 1), (1, 3), (1, 5),          # 3, 4, 5
@@ -72,6 +81,64 @@ def encode_state(
 
     planes[7].fill(min(ply / 120.0, 1.0))
     return planes
+
+
+def encode_state_v2(
+    my_bb: int,
+    opp_bb: int,
+    my_drops: int,
+    opp_drops: int,
+    ply: int = 0,
+) -> np.ndarray:
+    """
+    Encode board state into a 143-dim graph/tactical feature vector:
+    23 nodes x 6 features (my_piece, opp_piece, my_mill, opp_mill, my_open_mill, opp_open_mill)
+    + 5 global features (my_drops, opp_drops, my_flying, opp_flying, ply).
+    """
+    vec = np.zeros(STATE_V2_DIM, dtype=np.float32)
+    empty_bb = ((1 << NUM_POSITIONS) - 1) & ~(my_bb | opp_bb)
+
+    my_mill_bb = 0
+    opp_mill_bb = 0
+    my_open_bb = 0
+    opp_open_bb = 0
+    for mask in _MILL_MASKS:
+        my_in = my_bb & mask
+        opp_in = opp_bb & mask
+        if my_in == mask:
+            my_mill_bb |= mask
+        elif opp_in == 0 and my_in.bit_count() == 2:
+            my_open_bb |= (empty_bb & mask)
+
+        if opp_in == mask:
+            opp_mill_bb |= mask
+        elif my_in == 0 and opp_in.bit_count() == 2:
+            opp_open_bb |= (empty_bb & mask)
+
+    for i in range(NUM_POSITIONS):
+        bit = 1 << i
+        base = i * 6
+        if my_bb & bit:
+            vec[base] = 1.0
+            if my_mill_bb & bit:
+                vec[base + 2] = 1.0
+        elif opp_bb & bit:
+            vec[base + 1] = 1.0
+            if opp_mill_bb & bit:
+                vec[base + 3] = 1.0
+        else:
+            if my_open_bb & bit:
+                vec[base + 4] = 1.0
+            if opp_open_bb & bit:
+                vec[base + 5] = 1.0
+
+    g = NUM_POSITIONS * 6
+    vec[g] = my_drops / 9.0
+    vec[g + 1] = opp_drops / 9.0
+    vec[g + 2] = 1.0 if (my_drops == 0 and popcount(my_bb) == 3) else 0.0
+    vec[g + 3] = 1.0 if (opp_drops == 0 and popcount(opp_bb) == 3) else 0.0
+    vec[g + 4] = min(ply / 120.0, 1.0)
+    return vec
 
 
 def get_legal_moves(my_bb: int, opp_bb: int, my_drops: int) -> List[Tuple[int, int, bool, int, int]]:

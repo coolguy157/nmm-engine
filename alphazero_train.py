@@ -147,6 +147,7 @@ def save_checkpoint(
         "num_blocks": model.num_blocks,
         "action_size": model.action_size,
         "policy_mode": model.policy_mode,
+        "arch": getattr(model, "arch", "resnet"),
         "total_transitions": total_transitions,
         "iteration": iteration,
         "best_score_rate": best_score_rate,
@@ -165,22 +166,49 @@ def _infer_policy_mode(ckpt: dict) -> str:
     return "flat" if "policy_fc.weight" in sd else "factored"
 
 
+def _infer_arch(ckpt: dict) -> str:
+    if "arch" in ckpt:
+        return str(ckpt["arch"])
+    sd = ckpt.get("model_state_dict", {})
+    return "resmlp" if "policy_move.weight" in sd else "resnet"
+
+
+def _build_model(arch: str, channels: int, num_blocks: int, policy_mode: str, in_channels: int = None, action_size: int = ACTION_SIZE):
+    from alphazero_game import STATE_V2_DIM
+    from alphazero_net import AlphaZeroResMLP, AlphaZeroResNet
+    if arch == "resmlp":
+        return AlphaZeroResMLP(
+            in_features=in_channels or STATE_V2_DIM,
+            hidden_dim=channels,
+            num_blocks=num_blocks,
+            action_size=action_size,
+        )
+    return AlphaZeroResNet(
+        in_channels=in_channels or NUM_PLANES,
+        channels=channels,
+        num_blocks=num_blocks,
+        action_size=action_size,
+        policy_mode=policy_mode,
+    )
+
+
 def load_checkpoint(
     path: str,
     device=None,
     use_ema: bool = True,
-) -> AlphaZeroResNet:
+):
     import torch
-    from alphazero_net import AlphaZeroResNet
     if device is None:
         device = torch.device("cpu")
     ckpt = torch.load(path, map_location=device, weights_only=True)
-    model = AlphaZeroResNet(
-        in_channels=ckpt.get("in_channels", NUM_PLANES),
+    arch = _infer_arch(ckpt)
+    model = _build_model(
+        arch=arch,
         channels=ckpt.get("channels", 64),
         num_blocks=ckpt.get("num_blocks", 4),
-        action_size=ckpt.get("action_size", ACTION_SIZE),
         policy_mode=_infer_policy_mode(ckpt),
+        in_channels=ckpt.get("in_channels"),
+        action_size=ckpt.get("action_size", ACTION_SIZE),
     ).to(device)
     if use_ema and "ema_state_dict" in ckpt:
         model.load_state_dict(ckpt["ema_state_dict"])
@@ -199,6 +227,7 @@ def _selfplay_worker(args):
     global _WORKER_MODEL, _WORKER_CFG, _WORKER_TEACHER
     (
         state_dict,
+        arch,
         channels,
         num_blocks,
         policy_mode,
@@ -212,17 +241,12 @@ def _selfplay_worker(args):
         seed,
     ) = args
     import torch
-    from alphazero_net import AlphaZeroResNet
     torch.set_num_threads(1)
     np.random.seed(seed)
     random.seed(seed)
-    cfg = (channels, num_blocks, policy_mode)
+    cfg = (arch, channels, num_blocks, policy_mode)
     if _WORKER_MODEL is None or _WORKER_CFG != cfg:
-        _WORKER_MODEL = AlphaZeroResNet(
-            channels=channels,
-            num_blocks=num_blocks,
-            policy_mode=policy_mode,
-        )
+        _WORKER_MODEL = _build_model(arch, channels, num_blocks, policy_mode)
         _WORKER_CFG = cfg
     _WORKER_MODEL.load_state_dict(state_dict)
     _WORKER_MODEL.eval()
@@ -259,6 +283,7 @@ def train_alphazero(
     channels: int = 64,
     num_blocks: int = 4,
     policy_mode: str = "factored",
+    arch: str = "resmlp",
     checkpoint_path: str = "checkpoints/alphazero_nmm.pt",
     resume: bool = False,
     workers: int = 1,
@@ -288,12 +313,14 @@ def train_alphazero(
         channels = int(ckpt.get("channels", channels))
         num_blocks = int(ckpt.get("num_blocks", num_blocks))
         policy_mode = _infer_policy_mode(ckpt)
-        model = AlphaZeroResNet(
-            in_channels=ckpt.get("in_channels", NUM_PLANES),
+        arch = _infer_arch(ckpt)
+        model = _build_model(
+            arch=arch,
             channels=channels,
             num_blocks=num_blocks,
-            action_size=ckpt.get("action_size", ACTION_SIZE),
             policy_mode=policy_mode,
+            in_channels=ckpt.get("in_channels"),
+            action_size=ckpt.get("action_size", ACTION_SIZE),
         ).to(device)
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -308,15 +335,11 @@ def train_alphazero(
                 ema_model.load_state_dict(ckpt["ema_state_dict"])
         print(
             f"[Resume] Loaded {checkpoint_path} at iteration {start_iter - 1} "
-            f"(total_transitions={total_transitions}, policy={policy_mode}, ema_decay={ema_decay})",
+            f"(arch={arch}, total_transitions={total_transitions}, policy={policy_mode}, ema_decay={ema_decay})",
             flush=True,
         )
     else:
-        model = AlphaZeroResNet(
-            channels=channels,
-            num_blocks=num_blocks,
-            policy_mode=policy_mode,
-        ).to(device)
+        model = _build_model(arch, channels, num_blocks, policy_mode).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
         if ema_decay > 0.0:
             ema_model = EMAModel(model, decay=ema_decay)
@@ -359,6 +382,7 @@ def train_alphazero(
             if use_gpu_server:
                 for g in range(games_per_iter):
                     task_q.put((
+                        arch,
                         num_simulations,
                         batch_size_mcts,
                         use_tablebase,
@@ -411,6 +435,7 @@ def train_alphazero(
                 tasks = [
                     (
                         cpu_state,
+                        arch,
                         channels,
                         num_blocks,
                         policy_mode,
@@ -548,6 +573,7 @@ if __name__ == "__main__":
     parser.add_argument("--eval-opening-plies", type=int, default=2)
     parser.add_argument("--ema-decay", type=float, default=0.0, help="Enable shadow EMA model when > 0 (e.g. 0.99)")
     parser.add_argument("--policy-mode", type=str, default="factored", choices=["factored", "flat"])
+    parser.add_argument("--arch", type=str, default="resmlp", choices=["resmlp", "resnet"])
     parser.add_argument("--dagger-ratio", type=float, default=0.0, help="Fraction of games per iter played vs teacher")
     parser.add_argument("--dagger-depth", type=int, default=5)
     parser.add_argument("--dagger-time", type=float, default=0.05)
@@ -566,6 +592,7 @@ if __name__ == "__main__":
         channels=args.channels,
         num_blocks=args.blocks,
         policy_mode=args.policy_mode,
+        arch=args.arch,
         checkpoint_path=args.checkpoint,
         resume=args.resume,
         workers=args.workers,

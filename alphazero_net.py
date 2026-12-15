@@ -14,8 +14,10 @@ from alphazero_game import (
     NUM_PLANES,
     NUM_POSITIONS,
     POS_TO_COORD,
+    STATE_V2_DIM,
     encode_move,
     encode_state,
+    encode_state_v2,
     get_legal_moves,
     popcount,
 )
@@ -55,6 +57,7 @@ class AlphaZeroResNet(nn.Module):
         self.num_blocks = num_blocks
         self.action_size = action_size
         self.policy_mode = policy_mode
+        self.arch = "resnet"
 
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, channels, kernel_size=3, padding=1, bias=False),
@@ -115,6 +118,90 @@ class AlphaZeroResNet(nn.Module):
         """Run batched inference on shape (B, C, 7, 7) returning (logits, values)."""
         self.eval()
         tensor = torch.from_numpy(states_planes)
+        device = next(self.parameters()).device
+        logits, vals = self.forward(tensor.to(device))
+        return logits.cpu().numpy(), vals.cpu().numpy()
+
+
+class ResidualMLPBlock(nn.Module):
+    """Pre-norm Residual MLP block for node/mill-aligned Morris state vectors."""
+
+    def __init__(self, hidden_dim: int):
+        super().__init__()
+        self.norm1 = nn.LayerNorm(hidden_dim)
+        self.fc1 = nn.Linear(hidden_dim, hidden_dim)
+        self.norm2 = nn.LayerNorm(hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.fc1(F.silu(self.norm1(x)))
+        h = self.fc2(F.silu(self.norm2(h)))
+        return x + h
+
+
+class AlphaZeroResMLP(nn.Module):
+    """
+    Graph/tactical Residual MLP with a pairwise (src, dst) + cap policy head.
+    Directly observes all 23 nodes, completed mills, and open mill threats in Layer 1.
+    """
+
+    def __init__(
+        self,
+        in_features: int = STATE_V2_DIM,
+        hidden_dim: int = 256,
+        num_blocks: int = 6,
+        action_size: int = ACTION_SIZE,
+    ):
+        super().__init__()
+        self.in_channels = in_features
+        self.channels = hidden_dim
+        self.num_blocks = num_blocks
+        self.action_size = action_size
+        self.policy_mode = "pairwise"
+        self.arch = "resmlp"
+
+        self.stem = nn.Sequential(
+            nn.Linear(in_features, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+        )
+        self.res_blocks = nn.ModuleList([ResidualMLPBlock(hidden_dim) for _ in range(num_blocks)])
+        self.final_norm = nn.LayerNorm(hidden_dim)
+
+        # Pairwise (src, dst) + capture head: scores every (src, dst) move pair + cap_idx
+        self.policy_move = nn.Linear(hidden_dim, 24 * 23)
+        self.policy_cap = nn.Linear(hidden_dim, 24)
+
+        # Value head
+        self.value_fc1 = nn.Linear(hidden_dim, 64)
+        self.value_fc2 = nn.Linear(64, 1)
+
+    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        out = self.stem(x)
+        for block in self.res_blocks:
+            out = block(out)
+        out = F.silu(self.final_norm(out))
+
+        move_l = self.policy_move(out).view(x.shape[0], 24, 23, 1)
+        cap_l = self.policy_cap(out).view(x.shape[0], 1, 1, 24)
+        policy_logits = (move_l + cap_l).reshape(x.shape[0], self.action_size)
+
+        v = F.silu(self.value_fc1(out))
+        value = torch.tanh(self.value_fc2(v)).squeeze(-1)
+        return policy_logits, value
+
+    @torch.no_grad()
+    def predict(self, state_vec: np.ndarray) -> Tuple[np.ndarray, float]:
+        self.eval()
+        tensor = torch.from_numpy(state_vec).unsqueeze(0)
+        device = next(self.parameters()).device
+        logits, val = self.forward(tensor.to(device))
+        return logits.squeeze(0).cpu().numpy(), float(val.item())
+
+    @torch.no_grad()
+    def predict_batch(self, states_vec: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        self.eval()
+        tensor = torch.from_numpy(states_vec)
         device = next(self.parameters()).device
         logits, vals = self.forward(tensor.to(device))
         return logits.cpu().numpy(), vals.cpu().numpy()

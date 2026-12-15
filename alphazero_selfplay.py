@@ -4,6 +4,7 @@ AlphaZero self-play transition generator and Python-vs-Cython self-play speedup 
 
 import argparse
 from collections import defaultdict
+import math
 import os
 import random
 import time
@@ -64,7 +65,7 @@ def play_selfplay_game(
             outcome_for_first = -1.0 * player
             break
 
-        state_planes = encode_state(my_bb, opp_bb, my_drops, opp_drops, ply)
+        state_planes = mcts.encode_fn(my_bb, opp_bb, my_drops, opp_drops, ply)
         nz_idx = np.flatnonzero(pi)
         pi_sparse = (nz_idx.astype(np.uint16), pi[nz_idx].astype(np.float32))
         trajectory.append((state_planes, pi_sparse, player))
@@ -131,7 +132,7 @@ def play_dagger_game(
                 outcome_for_first = -1.0 * player
                 break
         else:
-            teacher_engine.iterative_deepening(
+            teacher_eval = teacher_engine.iterative_deepening(
                 my_bb, opp_bb, my_drops, opp_drops,
                 target_depth=teacher_depth,
                 time_allowed=teacher_time,
@@ -142,7 +143,8 @@ def play_dagger_game(
                 break
 
             teacher_action = encode_move(my_bb, opp_bb, teacher_move)
-            state_planes = encode_state(my_bb, opp_bb, my_drops, opp_drops, ply)
+            state_planes = mcts.encode_fn(my_bb, opp_bb, my_drops, opp_drops, ply)
+            teacher_v = math.tanh(teacher_eval / 1500.0)
 
             if is_az_turn:
                 move, _ = mcts.select_move(
@@ -160,7 +162,7 @@ def play_dagger_game(
                 np.array([teacher_action], dtype=np.uint16),
                 np.array([1.0], dtype=np.float32),
             )
-            trajectory.append((state_planes, pi_sparse, player))
+            trajectory.append((state_planes, pi_sparse, player, teacher_v))
 
         new_my, new_opp, _, _, _ = move
         next_my_drops = opp_drops
@@ -173,8 +175,8 @@ def play_dagger_game(
         outcome_for_first = 0.0
 
     transitions: List[Transition] = [
-        (state_planes, pi_sparse, float(outcome_for_first * p))
-        for state_planes, pi_sparse, p in trajectory
+        (state_planes, pi_sparse, float(0.7 * tv + 0.3 * (outcome_for_first * p)))
+        for state_planes, pi_sparse, p, tv in trajectory
     ]
     return transitions, outcome_for_first
 
