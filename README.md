@@ -6,16 +6,15 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 
 ## Results & Benchmarks (With Conditions)
 
-![Benchmarks and AlphaZero Evaluation](assets/eval_chart.png)
+![Cython vs. Pure-Python Throughput Benchmarks](assets/eval_chart.png)
 
-| Component / Matchup | Result | Conditions & Verification |
+| Component | Result | Conditions & Verification |
 | :--- | :--- | :--- |
 | **Cython Static Eval (`nmm_engine4_c`)** | **1.70M evals/sec (15.10x)** | `500,000` evals on complex midgame (`1,700,727/s` Cython vs. `112,620/s` pure Python `NMMGrandmasterEngine`, `benchmark_speed.py`) |
-| **Cython Move Gen (`nmm_engine4_c`)** | **7.51M moves/sec (3.93x)** | `50,000` iters × 3 game phases (`195,807` states/s vs. pure Python, `benchmark_speed.py`) |
+| **Cython Move Gen (`nmm_engine4_c`)** | **7.51M moves/sec (3.93x)** | `50,000` iters × 3 game phases (`195,807` states/s vs. `49,801` states/s pure Python, `benchmark_speed.py`) |
 | **Cython Full Search (`NMMGrandmasterEngine4`)** | **47.8 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`143,360` nodes, `139,361` evals) |
 | **Lockless Self-Play + GPU Server** | **98.0 transitions/sec** | `5,322` transitions in `54.32s` (`iter 121/300`, `workers=32`, `games=128`, `sims=160`, `batch_size_mcts=32`, `tb=True`, mixed DAgger/self-play) |
 | **Endgame Tablebase (`tablebase.py` / `tb.bin`)** | **7,694,283 positions** | Exact 6-piece retrograde WDL/DTZ tablebase used for leaf resolution in MCTS (`tb=True`) and alpha-beta |
-| **AlphaZero vs. Depth-1 Pure-Python Minimax** | **70.0% Win / 85.0% Score** | `14W / 0L / 6D` (`20` paired games, `100` MCTS sims, `opening_plies=4`, `32.32s`, `checkpoints/alphazero_ema.pt` vs. `toy_minimax.py`) |
 
 ---
 
@@ -77,9 +76,6 @@ python alphazero_train.py --iterations 1000 --games-per-iter 128 --sims 200 --ba
 ```bash
 # Pure-Python vs. Cython move-gen, static eval, and search throughput
 python benchmark_speed.py
-
-# Evaluate against Pure-Python baseline minimax (unoptimized, fixed-depth)
-python alphazero_eval.py --checkpoint checkpoints/alphazero_ema.pt --opponent toy --depth 1 --games 20 --sims 100 --opening-plies 4
 
 # Evaluate against Depth-7 Cython Engine4 (paired openings)
 python alphazero_eval.py --checkpoint checkpoints/alphazero_best.pt --opponent grandmaster --depth 7 --games 40 --sims 200 --opening-plies 4
