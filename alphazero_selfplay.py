@@ -27,11 +27,18 @@ def play_selfplay_game(
     mcts: AlphaZeroMCTS,
     temp_threshold: int = 18,
     max_plies: int = 120,
+    fast_sims: int = 0,
+    full_playout_prob: float = 0.25,
+    tree_reuse: bool = True,
+    mirror_augment: bool = False,
 ) -> Tuple[List[Transition], float]:
     """
     Play one full AlphaZero self-play game from the empty board.
-    Returns (transitions, white_outcome) where each transition is (state_planes, pi, z).
+    Supports KataGo playout cap randomization (fast_sims > 0), MCTS tree reuse,
+    and 2-fold mirror symmetry augmentation for resmlp.
     """
+    from alphazero_game import mirror_action_id, mirror_state_v2
+
     my_bb = 0
     opp_bb = 0
     my_drops = 9
@@ -40,7 +47,8 @@ def play_selfplay_game(
     ply = 0
 
     history = defaultdict(int)
-    trajectory: List[Tuple[np.ndarray, np.ndarray, int]] = []
+    trajectory = []
+    tree = None
 
     while ply < max_plies:
         state_key = (my_bb, opp_bb, my_drops, opp_drops, player)
@@ -54,20 +62,41 @@ def play_selfplay_game(
             outcome_for_first = term * player
             break
 
-        temp = 1.0 if ply < temp_threshold else 0.0
-        move, pi = mcts.select_move(
+        use_cap = (fast_sims > 0 and fast_sims < mcts.num_simulations)
+        is_full = (random.random() < full_playout_prob) if use_cap else True
+        sim_budget = mcts.num_simulations if is_full else fast_sims
+
+        pi, moves, root = mcts.search(
             my_bb, opp_bb, my_drops, opp_drops,
             ply=ply,
-            temperature=temp,
-            add_noise=True,
+            add_noise=is_full,
+            root_node=tree if tree_reuse else None,
+            num_simulations_override=sim_budget,
         )
-        if move is None:
+        if not moves:
             outcome_for_first = -1.0 * player
             break
 
+        action_ids = list(moves.keys())
+        visits = np.array([root.children[a].visit_count for a in action_ids], dtype=np.float64)
+        temp = 1.0 if ply < temp_threshold else 0.0
+        if temp <= 1e-6:
+            chosen_idx = int(np.argmax(visits))
+        else:
+            probs = visits ** (1.0 / temp)
+            probs /= np.sum(probs)
+            chosen_idx = int(np.random.choice(len(action_ids), p=probs))
+
+        chosen_action = action_ids[chosen_idx]
+        move = moves[chosen_action]
+        tree = root.children[chosen_action] if tree_reuse else None
+
         state_planes = mcts.encode_fn(my_bb, opp_bb, my_drops, opp_drops, ply)
-        nz_idx = np.flatnonzero(pi)
-        pi_sparse = (nz_idx.astype(np.uint16), pi[nz_idx].astype(np.float32))
+        if is_full:
+            nz_idx = np.flatnonzero(pi)
+            pi_sparse = (nz_idx.astype(np.uint16), pi[nz_idx].astype(np.float32))
+        else:
+            pi_sparse = None
         trajectory.append((state_planes, pi_sparse, player))
 
         new_my, new_opp, _, _, _ = move
@@ -81,10 +110,18 @@ def play_selfplay_game(
     else:
         outcome_for_first = 0.0
 
-    transitions: List[Transition] = [
-        (state_planes, pi, float(outcome_for_first * p))
-        for state_planes, pi, p in trajectory
-    ]
+    transitions: List[Transition] = []
+    for state_planes, pi_sparse, p in trajectory:
+        z = float(outcome_for_first * p)
+        transitions.append((state_planes, pi_sparse, z))
+        if mirror_augment and mcts.arch == "resmlp":
+            m_state = mirror_state_v2(state_planes)
+            if pi_sparse is not None:
+                m_idx = np.array([mirror_action_id(int(a)) for a in pi_sparse[0]], dtype=np.uint16)
+                m_pi = (m_idx, pi_sparse[1])
+            else:
+                m_pi = None
+            transitions.append((m_state, m_pi, z))
     return transitions, outcome_for_first
 
 
@@ -96,13 +133,14 @@ def play_dagger_game(
     az_is_white: bool = True,
     random_opening_plies: int = 2,
     max_plies: int = 120,
+    mirror_augment: bool = False,
 ) -> Tuple[List[Transition], float]:
     """
     Play one DAgger game: AlphaZero (MCTS) vs teacher_engine (NMMGrandmasterEngine4).
     Every visited position is labeled with the teacher's best move (and MCTS policy
     blended on AZ's turns) plus the true game outcome z.
     """
-    from alphazero_net import encode_move, get_legal_moves
+    from alphazero_game import encode_move, get_legal_moves, mirror_action_id, mirror_state_v2
 
     my_bb, opp_bb = 0, 0
     my_drops, opp_drops = 9, 9
@@ -174,10 +212,14 @@ def play_dagger_game(
     else:
         outcome_for_first = 0.0
 
-    transitions: List[Transition] = [
-        (state_planes, pi_sparse, float(0.7 * tv + 0.3 * (outcome_for_first * p)))
-        for state_planes, pi_sparse, p, tv in trajectory
-    ]
+    transitions: List[Transition] = []
+    for state_planes, pi_sparse, p, tv in trajectory:
+        z = float(0.7 * tv + 0.3 * (outcome_for_first * p))
+        transitions.append((state_planes, pi_sparse, z))
+        if mirror_augment and mcts.arch == "resmlp":
+            m_state = mirror_state_v2(state_planes)
+            m_idx = np.array([mirror_action_id(int(a)) for a in pi_sparse[0]], dtype=np.uint16)
+            transitions.append((m_state, (m_idx, pi_sparse[1]), z))
     return transitions, outcome_for_first
 
 

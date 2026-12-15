@@ -15,7 +15,40 @@ _MILL_INDICES = (
 )
 _MILL_MASKS = tuple((1 << a) | (1 << b) | (1 << c) for a, b, c in _MILL_INDICES)
 
+# Exact left-right mirror symmetry for the 23-position board (top inner 6<->7, etc.)
+MIRROR_POS: Tuple[int, ...] = (
+    2, 1, 0,
+    5, 4, 3,
+    7, 6,
+    13, 12, 11, 10, 9, 8,
+    16, 15, 14,
+    19, 18, 17,
+    22, 21, 20,
+)
+
 STATE_V2_DIM = 23 * 6 + 5  # 143
+
+
+def mirror_action_id(action_id: int) -> int:
+    """Return the left-right mirrored action_id in [0, ACTION_SIZE)."""
+    cap_idx = action_id % 24
+    tmp = action_id // 24
+    dst = tmp % 23
+    src_idx = tmp // 23
+    m_src = 23 if src_idx == 23 else MIRROR_POS[src_idx]
+    m_dst = MIRROR_POS[dst]
+    m_cap = 23 if cap_idx == 23 else MIRROR_POS[cap_idx]
+    return (m_src * 23 + m_dst) * 24 + m_cap
+
+
+def mirror_state_v2(vec: np.ndarray) -> np.ndarray:
+    """Return the left-right mirrored 143-dim state_v2 vector."""
+    out = vec.copy()
+    for i, mi in enumerate(MIRROR_POS):
+        src_base = i * 6
+        dst_base = mi * 6
+        out[dst_base:dst_base + 6] = vec[src_base:src_base + 6]
+    return out
 
 POS_TO_COORD: Tuple[Tuple[int, int], ...] = (
     (0, 0), (0, 3), (0, 6),          # 0, 1, 2

@@ -53,16 +53,19 @@ def play_eval_game(
     max_plies: int = 120,
     start_state: Optional[Tuple[int, int, int, int, bool, int]] = None,
     transcript: Optional[list] = None,
+    tree_reuse: bool = True,
 ) -> str:
     """
     Play one full game from start_state (or empty board with 9 drops each).
     Returns 'AZ', 'Minimax', or 'Draw'.
     """
+    from alphazero_game import encode_move
     if start_state is None:
         my_bb, opp_bb, my_drops, opp_drops, white_to_move, ply = 0, 0, 9, 9, True, 0
     else:
         my_bb, opp_bb, my_drops, opp_drops, white_to_move, ply = start_state
     history = defaultdict(int)
+    az_tree = None
 
     while ply < max_plies:
         state_key = (my_bb, opp_bb, my_drops, opp_drops, white_to_move)
@@ -82,23 +85,22 @@ def play_eval_game(
 
         info_str = ""
         if current_is_az:
-            if transcript is not None:
-                from alphazero_game import encode_move
-                pi, moves, root = mcts.search(my_bb, opp_bb, my_drops, opp_drops, ply=ply, add_noise=False)
-                if moves:
-                    best_aid = max(moves.keys(), key=lambda a: root.children[a].visit_count)
-                    move = moves[best_aid]
+            pi, moves, root = mcts.search(
+                my_bb, opp_bb, my_drops, opp_drops,
+                ply=ply,
+                add_noise=False,
+                root_node=az_tree if tree_reuse else None,
+            )
+            if moves:
+                best_aid = max(moves.keys(), key=lambda a: root.children[a].visit_count)
+                move = moves[best_aid]
+                if transcript is not None:
                     q_val = -root.children[best_aid].q_value(mcts.virtual_loss)
-                    info_str = f"q={q_val:+.3f} v={root.children[best_aid].visit_count}/{mcts.num_simulations}"
-                else:
-                    move = None
+                    info_str = f"q={q_val:+.3f} v={root.children[best_aid].visit_count}/{root.visit_count}"
+                az_tree = root.children[best_aid] if tree_reuse else None
             else:
-                move, _ = mcts.select_move(
-                    my_bb, opp_bb, my_drops, opp_drops,
-                    ply=ply,
-                    temperature=0.0,
-                    add_noise=False,
-                )
+                move = None
+                az_tree = None
         else:
             minimax_engine.iterative_deepening(
                 my_bb, opp_bb, my_drops, opp_drops,
@@ -107,6 +109,11 @@ def play_eval_game(
             )
             move = minimax_engine.best_root_move
             info_str = f"d={minimax_depth}"
+            if tree_reuse and az_tree is not None and move is not None and az_tree.is_expanded:
+                aid = encode_move(my_bb, opp_bb, move)
+                az_tree = az_tree.children.get(aid)
+            else:
+                az_tree = None
 
         if move is None:
             res = "Minimax" if current_is_az else "AZ"

@@ -223,17 +223,35 @@ class AlphaZeroMCTS:
         opp_drops: int,
         ply: int = 0,
         add_noise: bool = True,
+        root_node: Optional[MCTSNode] = None,
+        num_simulations_override: Optional[int] = None,
     ) -> Tuple[np.ndarray, Dict[int, Tuple[int, int, bool, int, int]], MCTSNode]:
         """Run MCTS simulations (batched with virtual loss) and return visit-count policy pi."""
-        root = MCTSNode(my_bb, opp_bb, my_drops, opp_drops, ply)
-        self._expand(root, add_noise=add_noise)
+        if (
+            root_node is not None
+            and root_node.my_bb == my_bb
+            and root_node.opp_bb == opp_bb
+            and root_node.my_drops == my_drops
+            and root_node.opp_drops == opp_drops
+        ):
+            root = root_node
+            if not root.is_expanded:
+                self._expand(root, add_noise=add_noise)
+            elif add_noise and root.children:
+                noise = np.random.dirichlet([self.dirichlet_alpha] * len(root.children))
+                for child, n_val in zip(root.children.values(), noise):
+                    child.prior = (1.0 - self.dirichlet_eps) * child.prior + self.dirichlet_eps * float(n_val)
+        else:
+            root = MCTSNode(my_bb, opp_bb, my_drops, opp_drops, ply)
+            self._expand(root, add_noise=add_noise)
 
         if not root.children:
             return np.zeros(ACTION_SIZE, dtype=np.float32), {}, root
 
+        target_sims = self.num_simulations if num_simulations_override is None else num_simulations_override
         sims_done = 0
-        while sims_done < self.num_simulations:
-            cur_batch = min(self.batch_size, self.num_simulations - sims_done)
+        while sims_done < target_sims:
+            cur_batch = min(self.batch_size, target_sims - sims_done)
             paths: List[List[MCTSNode]] = []
             pending_leaves: Dict[int, Tuple[MCTSNode, List[Tuple[int, int, bool, int, int]]]] = {}
             terminal_vals: Dict[int, float] = {}

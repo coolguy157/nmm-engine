@@ -41,6 +41,10 @@ def gpu_worker_loop(wid: int, pipe_conn, task_q, result_q) -> None:
             dagger_depth,
             dagger_time,
             az_is_white,
+            fast_sims,
+            full_playout_prob,
+            tree_reuse,
+            mirror_augment,
             seed,
         ) = task
         np.random.seed(seed)
@@ -62,7 +66,14 @@ def gpu_worker_loop(wid: int, pipe_conn, task_q, result_q) -> None:
                 teacher_depth=dagger_depth,
                 teacher_time=dagger_time,
                 az_is_white=az_is_white,
+                mirror_augment=mirror_augment,
             )
         else:
-            transitions, _ = play_selfplay_game(mcts)
+            transitions, _ = play_selfplay_game(
+                mcts,
+                fast_sims=fast_sims,
+                full_playout_prob=full_playout_prob,
+                tree_reuse=tree_reuse,
+                mirror_augment=mirror_augment,
+            )
         result_q.put(transitions)

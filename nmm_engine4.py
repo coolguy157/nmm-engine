@@ -82,7 +82,8 @@ def popcount(n):
     return n.bit_count() if hasattr(n, 'bit_count') else bin(n).count('1')
 
 class NMMGrandmasterEngine4:
-    def __init__(self, tt_state=None):
+    def __init__(self, tt_state=None, enable_lmr=True):
+        self.enable_lmr = enable_lmr
         self.positions_evaluated = 0
         self.nodes_visited = 0
 
@@ -334,7 +335,7 @@ class NMMGrandmasterEngine4:
             v = None
             
             # Late Move Reductions (LMR) logic
-            if i >= 4 and depth >= 3 and not is_cap and not is_tt_move:
+            if self.enable_lmr and i >= 4 and depth >= 3 and not is_cap and not is_tt_move:
                 # Try reduced depth with a null-window
                 v = -self.negamax(new_opp, new_my, n_my_drops, n_opp_drops, depth - 2, -alpha - 1, -alpha, ply + 1)
                 if alpha < v < beta: # If it beats alpha, it needs a full re-search

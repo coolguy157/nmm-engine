@@ -38,20 +38,24 @@ class ReplayBuffer:
     def __len__(self) -> int:
         return len(self.buffer)
 
-    def sample(self, batch_size: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def sample(self, batch_size: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         import torch
         batch = random.sample(self.buffer, min(batch_size, len(self.buffer)))
         states = torch.from_numpy(np.stack([b[0] for b in batch]).astype(np.float32))
         pis_np = np.zeros((len(batch), ACTION_SIZE), dtype=np.float32)
+        has_pi_np = np.ones(len(batch), dtype=np.float32)
         for i, b in enumerate(batch):
-            if isinstance(b[1], tuple):
+            if b[1] is None:
+                has_pi_np[i] = 0.0
+            elif isinstance(b[1], tuple):
                 idx_arr, prob_arr = b[1]
                 pis_np[i, idx_arr] = prob_arr
             else:
                 pis_np[i] = b[1]
         pis = torch.from_numpy(pis_np)
         zs = torch.from_numpy(np.array([b[2] for b in batch], dtype=np.float32))
-        return states, pis, zs
+        has_pi = torch.from_numpy(has_pi_np)
+        return states, pis, zs, has_pi
 
 
 def train_epoch(
@@ -73,14 +77,15 @@ def train_epoch(
     value_loss_sum = 0.0
 
     for _ in range(steps):
-        states, target_pis, target_zs = replay_buffer.sample(batch_size)
+        states, target_pis, target_zs, has_pi = replay_buffer.sample(batch_size)
         states = states.to(device)
         target_pis = target_pis.to(device)
         target_zs = target_zs.to(device)
+        has_pi = has_pi.to(device)
 
         logits, values = model(states)
         log_probs = F.log_softmax(logits, dim=-1)
-        policy_loss = -(target_pis * log_probs).sum(dim=-1).mean()
+        policy_loss = (-(target_pis * log_probs).sum(dim=-1) * has_pi).sum() / has_pi.sum().clamp_min(1.0)
         value_loss = F.mse_loss(values, target_zs)
         loss = policy_loss + value_loss
 
@@ -238,6 +243,10 @@ def _selfplay_worker(args):
         dagger_depth,
         dagger_time,
         az_is_white,
+        fast_sims,
+        full_playout_prob,
+        tree_reuse,
+        mirror_augment,
         seed,
     ) = args
     import torch
@@ -266,9 +275,16 @@ def _selfplay_worker(args):
             teacher_depth=dagger_depth,
             teacher_time=dagger_time,
             az_is_white=az_is_white,
+            mirror_augment=mirror_augment,
         )
     else:
-        transitions, _ = play_selfplay_game(mcts)
+        transitions, _ = play_selfplay_game(
+            mcts,
+            fast_sims=fast_sims,
+            full_playout_prob=full_playout_prob,
+            tree_reuse=tree_reuse,
+            mirror_augment=mirror_augment,
+        )
     return transitions
 
 
@@ -299,6 +315,10 @@ def train_alphazero(
     dagger_time: float = 0.05,
     buffer_capacity: int = 200_000,
     gpu_server: bool = False,
+    fast_sims: int = 0,
+    full_playout_prob: float = 0.25,
+    tree_reuse: bool = True,
+    mirror_augment: bool = True,
 ) -> AlphaZeroResNet:
     import torch
     from alphazero_net import AlphaZeroResNet
@@ -390,6 +410,10 @@ def train_alphazero(
                         dagger_depth,
                         dagger_time,
                         (g % 2 == 0),
+                        fast_sims,
+                        full_playout_prob,
+                        tree_reuse,
+                        mirror_augment,
                         it * 10000 + g,
                     ))
 
@@ -446,6 +470,10 @@ def train_alphazero(
                         dagger_depth,
                         dagger_time,
                         (g % 2 == 0),
+                        fast_sims,
+                        full_playout_prob,
+                        tree_reuse,
+                        mirror_augment,
                         it * 10000 + g,
                     )
                     for g in range(games_per_iter)
@@ -470,9 +498,16 @@ def train_alphazero(
                             teacher_depth=dagger_depth,
                             teacher_time=dagger_time,
                             az_is_white=(g % 2 == 0),
+                            mirror_augment=mirror_augment,
                         )
                     else:
-                        game_trans, _ = play_selfplay_game(mcts)
+                        game_trans, _ = play_selfplay_game(
+                            mcts,
+                            fast_sims=fast_sims,
+                            full_playout_prob=full_playout_prob,
+                            tree_reuse=tree_reuse,
+                            mirror_augment=mirror_augment,
+                        )
                     replay_buffer.extend(game_trans)
                     iter_transitions += len(game_trans)
 
@@ -579,6 +614,10 @@ if __name__ == "__main__":
     parser.add_argument("--dagger-time", type=float, default=0.05)
     parser.add_argument("--buffer-capacity", type=int, default=200_000)
     parser.add_argument("--gpu-server", action="store_true", help="Force centralized inference server (auto on CUDA)")
+    parser.add_argument("--fast-sims", type=int, default=0, help="KataGo playout cap fast-sim budget (0=disabled)")
+    parser.add_argument("--full-playout-prob", type=float, default=0.25, help="Probability of full --sims playout")
+    parser.add_argument("--no-tree-reuse", action="store_true")
+    parser.add_argument("--no-mirror-augment", action="store_true")
     args = parser.parse_args()
 
     train_alphazero(
@@ -608,4 +647,8 @@ if __name__ == "__main__":
         dagger_time=args.dagger_time,
         buffer_capacity=args.buffer_capacity,
         gpu_server=args.gpu_server,
+        fast_sims=args.fast_sims,
+        full_playout_prob=args.full_playout_prob,
+        tree_reuse=not args.no_tree_reuse,
+        mirror_augment=not args.no_mirror_augment,
     )
