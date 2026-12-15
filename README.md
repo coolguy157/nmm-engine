@@ -1,6 +1,6 @@
 # NMM Engine & AlphaZero (23-Position Nine Men's Morris Variant)
 
-A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a Cython-accelerated bitboard alpha-beta engine (`NMMGrandmasterEngine4`) with a lockless multi-process AlphaZero agent (`AlphaZeroResNet` + `AlphaZeroMCTS`) and a 6-piece retrograde endgame tablebase.
+A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a Cython-accelerated bitboard alpha-beta engine with a lockless shared-memory transposition table (`NMMGrandmasterEngine4`) and a batched PUCT AlphaZero agent (`AlphaZeroResNet` + `AlphaZeroMCTS`) backed by a 6-piece retrograde endgame tablebase.
 
 ---
 
@@ -13,18 +13,19 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 | **Cython Static Eval (`nmm_engine4_c`)** | **1.70M evals/sec (15.10x)** | `500,000` evals on complex midgame (`1,700,727/s` Cython vs. `112,620/s` pure Python `NMMGrandmasterEngine`, `benchmark_speed.py`) |
 | **Cython Move Gen (`nmm_engine4_c`)** | **7.51M moves/sec (3.93x)** | `50,000` iters × 3 game phases (`195,807` states/s vs. `49,801` states/s pure Python, `benchmark_speed.py`) |
 | **Cython Full Search (`NMMGrandmasterEngine4`)** | **47.8 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`143,360` nodes, `139,361` evals) |
-| **Lockless Self-Play + GPU Server** | **98.0 transitions/sec** | `5,322` transitions in `54.32s` (`iter 121/300`, `workers=32`, `games=128`, `sims=160`, `batch_size_mcts=32`, `tb=True`, mixed DAgger/self-play) |
+| **Centralized GPU Inference Server** | **98.0 transitions/sec** | `5,322` transitions in `54.32s` (`iter 121/300`, `workers=32`, `games=128`, `sims=160`, `batch_size_mcts=32`, `tb=True`, mixed DAgger/self-play) |
 | **Endgame Tablebase (`tablebase.py` / `tb.bin`)** | **7,694,283 positions** | Exact 6-piece retrograde WDL/DTZ tablebase used for leaf resolution in MCTS (`tb=True`) and alpha-beta |
 
 ---
 
 ## Architecture Highlights
 
-1. **Cython Bitboard Engine (`nmm_engine4.py` + `nmm_engine4_c.pyx`):**
-   23-bit integer bitboards with precomputed mill/neighbor masks, iterative-deepening negamax, transposition table, Late Move Reductions (LMR), killer/history move ordering, capture quiescence search, canonicalized opening book (`opening_gen.py`), and 6-piece tablebase probing.
-2. **Lockless Multiprocessing Self-Play & Centralized GPU Inference (`alphazero_train.py` + `alphazero_gpu_worker.py`):**
-   - **Lockless worker isolation:** When `--workers > 1` on CUDA (or `--gpu-server`), each CPU worker (`gpu_worker_loop`) runs in an isolated, torch-free OS process with zero shared-memory locks or mutex contention during MCTS tree traversal.
-   - **Dedicated `mp.Pipe` + `wait()` coalescing:** Each worker routes `predict_batch` calls through `PipeModelProxy` over its own point-to-point duplex `mp.Pipe`. The main GPU process polls ready pipes via `multiprocessing.connection.wait(main_conns, timeout=0.01)`, concatenates incoming leaf batches (up to `512` states per forward pass), executes a single batched GPU `predict_batch` call, and scatters `(logits, values)` back to each worker.
+1. **Cython Bitboard Engine & Lockless Shared Transposition Table (`nmm_engine4.py` + `nmm_engine4_c.pyx`):**
+   - 23-bit integer bitboards with precomputed mill/neighbor masks, iterative-deepening negamax, Late Move Reductions (LMR), killer/history move ordering, capture quiescence search, canonicalized opening book (`opening_gen.py`), and 6-piece tablebase probing.
+   - **Lockless Shared-Memory Transposition Table (`create_shared_tt_state` / `_tt_probe` / `_tt_store`):** `4,194,304` (`1 << 22`) slots backed by `multiprocessing.Array(..., lock=False)` across parallel arrays (`tt_keys`, `tt_vals`, `tt_depths`, `tt_flags`, `tt_src`, `tt_dst`) with XOR-folded 64-bit key indexing (`tt_index`). `_tt_store` uses depth-preferred replacement and publishes `tt_keys[idx]` last; `_tt_probe` re-checks `tt_keys[idx] == state_key` after reading payload fields to reject torn reads without locks, fronted by a `30,000`-entry per-process `tt_local` cache.
+2. **Multi-Process Self-Play & Centralized GPU Inference (`alphazero_train.py` + `alphazero_gpu_worker.py`):**
+   - **Torch-free CPU workers:** When `--workers > 1` on CUDA (or `--gpu-server`), each CPU worker (`gpu_worker_loop`) runs in an isolated, torch-free OS process and routes `predict_batch` calls through `PipeModelProxy` over a dedicated point-to-point duplex `mp.Pipe`.
+   - **Batched GPU coalescing:** The main GPU process polls ready pipes via `multiprocessing.connection.wait(main_conns, timeout=0.01)`, concatenates incoming leaf batches (up to `512` states per forward pass), executes a single batched GPU `predict_batch` call, and scatters `(logits, values)` back to each worker.
 3. **6-Piece Retrograde Tablebase Leaf Resolution (`tablebase.py` + `alphazero_mcts.py`):**
    During MCTS expansion (`use_tablebase=True`), any leaf reaching `<= 6` total pieces with `0` drops remaining resolves directly against `tb.bin` (`7,694,283` canonical positions), replacing noisy neural value estimates with exact endgame values.
 4. **Paired-Opening Evaluation Harness (`alphazero_eval.py`):**
@@ -61,7 +62,7 @@ python setup.py build_ext --inplace
 python -c "import torch, nmm_engine4_c; print('CUDA:', torch.cuda.is_available())"
 ```
 
-### 3. Train AlphaZero (Lockless GPU Inference Server + 32 CPU Workers)
+### 3. Train AlphaZero (Centralized GPU Inference Server + 32 CPU Workers)
 
 ```bash
 # Stage 1: DAgger + Self-Play (factored policy head, 128ch/8-block ResNet)
@@ -123,7 +124,7 @@ Unlike standard 24-position Nine Men's Morris, this variant omits the top-center
 | `opening_gen.py` / `opening_book.pickle` | Canonicalized opening book generator |
 | `alphazero_net.py` | `8`-plane `7x7` board encoding and `AlphaZeroResNet` (`factored` or `flat` policy head) |
 | `alphazero_mcts.py` | Batched PUCT MCTS with virtual loss and 6-piece tablebase leaf lookup |
-| `alphazero_selfplay.py` / `alphazero_gpu_worker.py` | Self-play, DAgger, and lockless torch-free CPU workers (`PipeModelProxy`) |
+| `alphazero_selfplay.py` / `alphazero_gpu_worker.py` | Self-play, DAgger, and torch-free CPU workers (`PipeModelProxy`) |
 | `alphazero_train.py` | Training loop with centralized GPU inference server, sparse `ReplayBuffer`, and `EMAModel` |
 | `alphazero_eval.py` | Paired-opening evaluation (`--opponent toy|grandmaster`) and checkpoint Arena (`--vs-checkpoint`) |
 | `benchmark_speed.py` | Pure-Python vs. Cython move-gen, static eval, and search throughput benchmarks |
