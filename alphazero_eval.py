@@ -15,6 +15,7 @@ from alphazero_mcts import AlphaZeroMCTS, terminal_value
 from alphazero_net import AlphaZeroResNet, get_legal_moves
 from alphazero_train import load_checkpoint
 from nmm_engine4 import NMMGrandmasterEngine4, bitboards_to_str, popcount
+from toy_minimax import PurePythonMinimax
 
 
 def _generate_opening_state(opening_plies: int, seed: int) -> Tuple[int, int, int, int, bool, int]:
@@ -198,6 +199,7 @@ def evaluate_vs_minimax(
     opening_seed: int = 42,
     use_ema: bool = True,
     log_games: str = "",
+    opponent: str = "grandmaster",
 ) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if os.path.exists(checkpoint_path):
@@ -214,7 +216,12 @@ def evaluate_vs_minimax(
         batch_size=batch_size_mcts,
         use_tablebase=use_tablebase,
     )
-    minimax_engine = NMMGrandmasterEngine4()
+    if opponent == "toy":
+        minimax_engine = PurePythonMinimax()
+        opponent_label = f"Depth-{minimax_depth} Pure-Python Minimax"
+    else:
+        minimax_engine = NMMGrandmasterEngine4()
+        opponent_label = f"Depth-{minimax_depth} Minimax"
 
     az_wins = 0
     minimax_wins = 0
@@ -266,7 +273,7 @@ def evaluate_vs_minimax(
 
     print("=" * 60, flush=True)
     print(
-        f"AlphaZero vs Depth-{minimax_depth} Minimax "
+        f"AlphaZero vs {opponent_label} "
         f"({num_games} games, opening_plies={opening_plies}, {elapsed:.2f}s)",
         flush=True,
     )
@@ -358,6 +365,7 @@ if __name__ == "__main__":
     parser.add_argument("--opening-seed", type=int, default=42)
     parser.add_argument("--no-ema", action="store_true", help="Ignore ema_state_dict if present in checkpoint")
     parser.add_argument("--log-games", type=str, default="", help="Optional path to write move-by-move game transcripts")
+    parser.add_argument("--opponent", type=str, default="grandmaster", choices=["grandmaster", "toy"], help="Minimax opponent: 'grandmaster' (Cython) or 'toy' (pure-Python baseline)")
     args = parser.parse_args()
 
     if args.vs_checkpoint:
@@ -372,6 +380,7 @@ if __name__ == "__main__":
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
             log_games=args.log_games,
+            opponent=args.opponent,
         )
     else:
         evaluate_vs_minimax(
@@ -386,4 +395,5 @@ if __name__ == "__main__":
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
             log_games=args.log_games,
+            opponent=args.opponent,
         )

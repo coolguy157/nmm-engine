@@ -11,6 +11,7 @@ from nmm_engine4_c import (
 )
 
 from nmm_engine4 import NMMGrandmasterEngine4, FULL_BOARD_MASK, MILL_MASKS_BY_POS, NEIGHBORS_MASKS, ALL_MILL_MASKS
+from nmm_engine import NMMGrandmasterEngine
 
 def is_in_mill_py(bb, pos):
     for m_mask in MILL_MASKS_BY_POS[pos]:
@@ -105,17 +106,27 @@ def benchmark_static_eval(iterations=500000):
     print(f"BENCHMARK 2: Static Evaluation ({iterations:,} evaluations)")
     print("="*60)
     my_bb, opp_bb, _ = POSITIONS[1]
+    py_engine = NMMGrandmasterEngine()
+    _ = py_engine.static_estimation(my_bb, opp_bb)
     _ = static_estimation_c(my_bb, opp_bb, 0, 0)
-    
+
+    t0 = time.perf_counter()
+    for _ in range(iterations):
+        _ = py_engine.static_estimation(my_bb, opp_bb)
+    t_py = time.perf_counter() - t0
+
     t0 = time.perf_counter()
     for _ in range(iterations):
         _ = static_estimation_c(my_bb, opp_bb, 0, 0)
     t_c = time.perf_counter() - t0
-    
-    evals_sec = iterations / t_c
+
+    py_rate = iterations / t_py
+    c_rate = iterations / t_c
+    speedup = t_py / t_c if t_c > 0 else float('inf')
     print(f"  Evaluations:  {iterations:,}")
-    print(f"  Time taken:   {t_c:.3f}s")
-    print(f"  Throughput:   {evals_sec:,.0f} evaluations/sec ({evals_sec/1e6:.2f}M evals/sec)")
+    print(f"  Pure Python:  {t_py:.3f}s ({py_rate:,.0f} evals/sec)")
+    print(f"  Cython (C):   {t_c:.3f}s ({c_rate:,.0f} evals/sec, {c_rate/1e6:.2f}M evals/sec)")
+    print(f"  --> Speedup:  {speedup:.2f}x faster")
 
 def benchmark_search():
     print("\n" + "="*60)
