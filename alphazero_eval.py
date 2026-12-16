@@ -386,8 +386,6 @@ if __name__ == "__main__":
             opening_plies=args.opening_plies,
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
-            log_games=args.log_games,
-            opponent=args.opponent,
         )
     else:
         evaluate_vs_minimax(
@@ -401,6 +399,4 @@ if __name__ == "__main__":
             opening_plies=args.opening_plies,
             opening_seed=args.opening_seed,
             use_ema=not args.no_ema,
-            log_games=args.log_games,
-            opponent=args.opponent,
         )

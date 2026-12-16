@@ -10,11 +10,12 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 
 | Component | Result | Conditions & Verification |
 | :--- | :--- | :--- |
-| **AlphaZero vs. `PurePythonMinimax` (d=5)** | **67.5% score (11W/4L/5D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
-| **AlphaZero vs. `PurePythonMinimax` (d=6)** | **62.5% score (7W/2L/11D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
-| **AlphaZero vs. `PurePythonMinimax` (d=7)** | **55.0% score (6W/4L/10D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
-| **AlphaZero vs. Depth-7 Optimized Alpha-Beta** | **51.7% score (14W/13L/3D)** | `30` games, `sims=400`, `opening_plies=4`, `minimax_time=0.5s`; Cython + shared TT + LMR + quiescence + 6-piece TB (`alphazero_v3_iter1000.pt`, EMA) |
-| **AlphaZero Training Corpus** | **8,787,184 transitions** | `1,000` iterations (`resmlp`, `channels=256`, `blocks=6`, `policy=pairwise`, `ema_decay=0.99`, `tb=True`) |
+| **AlphaZero vs. `PurePythonMinimax` (d=5)** | **85.0% score (16W/2L/2D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_best.pt`, Iter 1050, EMA) |
+| **AlphaZero vs. `PurePythonMinimax` (d=6)** | **57.5% score (9W/6L/5D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_best.pt`, Iter 1050, EMA) |
+| **AlphaZero vs. `PurePythonMinimax` (d=7)** | **60.0% score (10W/6L/4D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_best.pt`, Iter 1050, EMA) |
+| **AlphaZero vs. Depth-7 Optimized Alpha-Beta** | **58.3%–71.7% score** | `30` games, `sims=400`, `opening_plies=4`, `minimax_time=0.5s`; Cython + shared TT + LMR + quiescence + 6-piece TB (`17W/12L/1D` local; `19W/6L/5D` peak at Iter 1050) |
+| **Stage 4 Arena (Iter 1050 vs. Iter 1000)** | **55.0% score (11W/8L/11D)** | `30` games, `sims=400`, `opening_plies=4`, EMA (`alphazero_eval.py --vs-checkpoint`) |
+| **AlphaZero Training Corpus** | **11,253,972 transitions** | `1,200` iterations (`resmlp`, `channels=256`, `blocks=6`, `policy=pairwise`, `ema_decay=0.99`, `tb=True`) |
 | **Cython Static Eval (`nmm_engine4_c`)** | **1.45M evals/sec (13.65x)** | `500,000` evals on complex midgame (`1,447,169/s` Cython vs. `106,009/s` pure Python, `benchmark_speed.py`) |
 | **Cython Move Gen (`nmm_engine4_c`)** | **7.36M moves/sec (3.95x)** | `50,000` iters × 3 game phases (`192,018` states/s vs. pure Python, `benchmark_speed.py`) |
 | **Cython Alpha-Beta Search (`nmm_engine4.py`)** | **44.7 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`134,144` nodes, `127,339` evals) |
