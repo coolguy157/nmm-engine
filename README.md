@@ -1,6 +1,6 @@
 # NMM Engine & AlphaZero (23-Position Nine Men's Morris Variant)
 
-A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a Cython-accelerated bitboard alpha-beta engine with a lockless shared-memory transposition table (`NMMGrandmasterEngine4`) and a batched PUCT AlphaZero agent (`AlphaZeroResNet` + `AlphaZeroMCTS`) backed by a 6-piece retrograde endgame tablebase.
+A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a Cython-accelerated bitboard alpha-beta engine with a lockless shared-memory transposition table (`NMMGrandmasterEngine4`) and a batched PUCT AlphaZero agent (`AlphaZeroResMLP` / `AlphaZeroResNet` + `AlphaZeroMCTS`) backed by a 6-piece retrograde endgame tablebase.
 
 ---
 
@@ -10,10 +10,15 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 
 | Component | Result | Conditions & Verification |
 | :--- | :--- | :--- |
-| **Cython Static Eval (`nmm_engine4_c`)** | **1.70M evals/sec (15.10x)** | `500,000` evals on complex midgame (`1,700,727/s` Cython vs. `112,620/s` pure Python `NMMGrandmasterEngine`, `benchmark_speed.py`) |
-| **Cython Move Gen (`nmm_engine4_c`)** | **7.51M moves/sec (3.93x)** | `50,000` iters × 3 game phases (`195,807` states/s vs. `49,801` states/s pure Python, `benchmark_speed.py`) |
-| **Cython Full Search (`NMMGrandmasterEngine4`)** | **47.8 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`143,360` nodes, `139,361` evals) |
-| **Centralized GPU Inference Server** | **98.0 transitions/sec** | `5,322` transitions in `54.32s` (`iter 121/300`, `workers=32`, `games=128`, `sims=160`, `batch_size_mcts=32`, `tb=True`, mixed DAgger/self-play) |
+| **AlphaZero vs. `PurePythonMinimax` (d=5)** | **67.5% score (11W/4L/5D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
+| **AlphaZero vs. `PurePythonMinimax` (d=6)** | **62.5% score (7W/2L/11D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
+| **AlphaZero vs. `PurePythonMinimax` (d=7)** | **55.0% score (6W/4L/10D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
+| **AlphaZero vs. Depth-7 `NMMGrandmasterEngine4`** | **51.7% score (14W/13L/3D)** | `30` games, `sims=400`, `opening_plies=4`, `minimax_time=0.5s`, Cython + TT + TB (`alphazero_v3_iter1000.pt`, EMA) |
+| **AlphaZero Training Corpus** | **8,787,184 transitions** | `1,000` iterations (`resmlp`, `channels=256`, `blocks=6`, `policy=pairwise`, `ema_decay=0.99`, `tb=True`) |
+| **Cython Static Eval (`nmm_engine4_c`)** | **1.45M evals/sec (13.65x)** | `500,000` evals on complex midgame (`1,447,169/s` Cython vs. `106,009/s` pure Python, `benchmark_speed.py`) |
+| **Cython Move Gen (`nmm_engine4_c`)** | **7.36M moves/sec (3.95x)** | `50,000` iters × 3 game phases (`192,018` states/s vs. pure Python, `benchmark_speed.py`) |
+| **Cython Full Search (`NMMGrandmasterEngine4`)** | **44.7 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`134,144` nodes, `127,339` evals) |
+| **Self-Play Rollout Throughput** | **288,647 trans/s (3.46x)** | `200` games / `12,005` transitions (`0.042s` Cython vs. `0.144s` pure Python, `alphazero_selfplay.py --benchmark`) |
 | **Endgame Tablebase (`tablebase.py` / `tb.bin`)** | **7,694,283 positions** | Exact 6-piece retrograde WDL/DTZ tablebase used for leaf resolution in MCTS (`tb=True`) and alpha-beta |
 
 ---
@@ -23,12 +28,15 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 1. **Cython Bitboard Engine & Lockless Shared Transposition Table (`nmm_engine4.py` + `nmm_engine4_c.pyx`):**
    - 23-bit integer bitboards with precomputed mill/neighbor masks, iterative-deepening negamax, Late Move Reductions (LMR), killer/history move ordering, capture quiescence search, canonicalized opening book (`opening_gen.py`), and 6-piece tablebase probing.
    - **Lockless Shared-Memory Transposition Table (`create_shared_tt_state` / `_tt_probe` / `_tt_store`):** `4,194,304` (`1 << 22`) slots backed by `multiprocessing.Array(..., lock=False)` across parallel arrays (`tt_keys`, `tt_vals`, `tt_depths`, `tt_flags`, `tt_src`, `tt_dst`) with XOR-folded 64-bit key indexing (`tt_index`). `_tt_store` uses depth-preferred replacement and publishes `tt_keys[idx]` last; `_tt_probe` re-checks `tt_keys[idx] == state_key` after reading payload fields to reject torn reads without locks, fronted by a `30,000`-entry per-process `tt_local` cache.
-2. **Multi-Process Self-Play & Centralized GPU Inference (`alphazero_train.py` + `alphazero_gpu_worker.py`):**
+2. **Graph-Aware AlphaZero Network & Batched PUCT MCTS (`alphazero_net.py` + `alphazero_mcts.py`):**
+   - **`AlphaZeroResMLP` & `pairwise` Policy Head:** Encodes exact 23-node features, 18-mill completion/threat flags, and phase/piece counts (`143`-dim vector) with a `pairwise` `(src, dst) + cap` bilinear policy head (`1,082` logits), plus 2-fold mirror symmetry augmentation (`SYMMETRIES`).
+   - **KataGo Playout Cap Randomization & Tree Reuse:** Alternates between fast (`--fast-sims`) and full (`--sims`) MCTS searches during self-play (`--full-playout-prob`), retaining only full-playout transitions for policy training while reusing MCTS subtrees across moves.
+3. **Multi-Process Self-Play & Centralized GPU Inference (`alphazero_train.py` + `alphazero_gpu_worker.py`):**
    - **Torch-free CPU workers:** When `--workers > 1` on CUDA (or `--gpu-server`), each CPU worker (`gpu_worker_loop`) runs in an isolated, torch-free OS process and routes `predict_batch` calls through `PipeModelProxy` over a dedicated point-to-point duplex `mp.Pipe`.
    - **Batched GPU coalescing:** The main GPU process polls ready pipes via `multiprocessing.connection.wait(main_conns, timeout=0.01)`, concatenates incoming leaf batches (up to `512` states per forward pass), executes a single batched GPU `predict_batch` call, and scatters `(logits, values)` back to each worker.
-3. **6-Piece Retrograde Tablebase Leaf Resolution (`tablebase.py` + `alphazero_mcts.py`):**
+4. **6-Piece Retrograde Tablebase Leaf Resolution (`tablebase.py` + `alphazero_mcts.py`):**
    During MCTS expansion (`use_tablebase=True`), any leaf reaching `<= 6` total pieces with `0` drops remaining resolves directly against `tb.bin` (`7,694,283` canonical positions), replacing noisy neural value estimates with exact endgame values.
-4. **Paired-Opening Evaluation Harness (`alphazero_eval.py`):**
+5. **Paired-Opening Evaluation Harness (`alphazero_eval.py`):**
    Supports alternating White/Black paired openings (`--opening-plies 4`) against both the pure-Python baseline (`--opponent toy`) and full Depth-7 Cython Engine4 (`--opponent grandmaster`), as well as checkpoint-vs-checkpoint Arena matches (`--vs-checkpoint`).
 
 ---
@@ -62,14 +70,14 @@ python setup.py build_ext --inplace
 python -c "import torch, nmm_engine4_c; print('CUDA:', torch.cuda.is_available())"
 ```
 
-### 3. Train AlphaZero (Centralized GPU Inference Server + 32 CPU Workers)
+### 3. Train AlphaZero (Centralized GPU Inference Server + Multi-Process Workers)
 
 ```bash
-# Stage 1: DAgger + Self-Play (factored policy head, 128ch/8-block ResNet)
-python alphazero_train.py --iterations 300 --games-per-iter 128 --sims 160 --batch-size-mcts 32 --epochs 5 --steps-per-epoch 100 --batch-size 512 --lr 1e-3 --channels 128 --blocks 8 --policy-mode factored --dagger-ratio 0.5 --dagger-depth 6 --dagger-time 0.08 --ema-decay 0.99 --workers 32 --buffer-capacity 2000000 --eval-every 20 --eval-games 30 --eval-sims 160 --eval-opening-plies 4 --checkpoint checkpoints/alphazero_gpu.pt
+# Stage 1: DAgger warm-start + Self-Play (ResMLP + pairwise policy head)
+python alphazero_train.py --arch resmlp --channels 256 --blocks 6 --iterations 200 --games-per-iter 128 --sims 400 --fast-sims 50 --full-playout-prob 0.25 --batch-size-mcts 32 --epochs 5 --steps-per-epoch 100 --batch-size 512 --lr 1e-3 --dagger-ratio 0.5 --dagger-depth 6 --dagger-time 0.08 --ema-decay 0.99 --workers 32 --buffer-capacity 2000000 --eval-every 25 --eval-games 30 --eval-sims 400 --eval-opening-plies 4 --checkpoint checkpoints/alphazero_v3.pt
 
-# Stage 2: Resume & anneal DAgger ratio down to refine via self-play
-python alphazero_train.py --iterations 1000 --games-per-iter 128 --sims 200 --batch-size-mcts 32 --epochs 5 --steps-per-epoch 100 --batch-size 512 --lr 5e-4 --dagger-ratio 0.1 --dagger-depth 6 --ema-decay 0.99 --workers 32 --buffer-capacity 2000000 --eval-every 25 --eval-games 40 --eval-sims 200 --eval-opening-plies 4 --checkpoint checkpoints/alphazero_gpu.pt --resume
+# Stage 2: Resume & anneal DAgger ratio down toward pure self-play
+python alphazero_train.py --arch resmlp --channels 256 --blocks 6 --iterations 1000 --games-per-iter 128 --sims 400 --fast-sims 50 --full-playout-prob 0.25 --batch-size-mcts 32 --epochs 5 --steps-per-epoch 100 --batch-size 512 --lr 2e-4 --dagger-ratio 0.1 --dagger-depth 6 --dagger-time 0.08 --ema-decay 0.99 --workers 32 --buffer-capacity 2000000 --eval-every 25 --eval-games 30 --eval-sims 400 --eval-opening-plies 4 --checkpoint checkpoints/alphazero_v3.pt --resume
 ```
 
 ### 4. Evaluate & Benchmark
@@ -122,9 +130,9 @@ Unlike standard 24-position Nine Men's Morris, this variant omits the top-center
 | `toy_minimax.py` | Pure-Python baseline alpha-beta minimax (`PurePythonMinimax`) with no search/Cython/TB optimizations |
 | `tablebase.py` / `tb.bin` | 6-piece retrograde endgame tablebase (`7,694,283` canonical positions) |
 | `opening_gen.py` / `opening_book.pickle` | Canonicalized opening book generator |
-| `alphazero_net.py` | `8`-plane `7x7` board encoding and `AlphaZeroResNet` (`factored` or `flat` policy head) |
-| `alphazero_mcts.py` | Batched PUCT MCTS with virtual loss and 6-piece tablebase leaf lookup |
-| `alphazero_selfplay.py` / `alphazero_gpu_worker.py` | Self-play, DAgger, and torch-free CPU workers (`PipeModelProxy`) |
+| `alphazero_net.py` | `AlphaZeroResMLP` (143-dim features) & `AlphaZeroResNet` (`pairwise`, `factored`, or `flat` policy head) |
+| `alphazero_mcts.py` | Batched PUCT MCTS with virtual loss, tree reuse, and 6-piece tablebase leaf lookup |
+| `alphazero_selfplay.py` / `alphazero_gpu_worker.py` | Self-play (with playout cap randomization), DAgger, and torch-free CPU workers (`PipeModelProxy`) |
 | `alphazero_train.py` | Training loop with centralized GPU inference server, sparse `ReplayBuffer`, and `EMAModel` |
 | `alphazero_eval.py` | Paired-opening evaluation (`--opponent toy|grandmaster`) and checkpoint Arena (`--vs-checkpoint`) |
 | `benchmark_speed.py` | Pure-Python vs. Cython move-gen, static eval, and search throughput benchmarks |
