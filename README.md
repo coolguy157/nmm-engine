@@ -13,11 +13,11 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 | **AlphaZero vs. `PurePythonMinimax` (d=5)** | **67.5% score (11W/4L/5D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
 | **AlphaZero vs. `PurePythonMinimax` (d=6)** | **62.5% score (7W/2L/11D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
 | **AlphaZero vs. `PurePythonMinimax` (d=7)** | **55.0% score (6W/4L/10D)** | `20` games, `sims=400`, `opening_plies=4`, `minimax_time=5.0s` (`alphazero_v3_iter1000.pt`, EMA) |
-| **AlphaZero vs. Depth-7 `NMMGrandmasterEngine4`** | **51.7% score (14W/13L/3D)** | `30` games, `sims=400`, `opening_plies=4`, `minimax_time=0.5s`, Cython + TT + TB (`alphazero_v3_iter1000.pt`, EMA) |
+| **AlphaZero vs. Depth-7 Optimized Alpha-Beta** | **51.7% score (14W/13L/3D)** | `30` games, `sims=400`, `opening_plies=4`, `minimax_time=0.5s`; Cython + shared TT + LMR + quiescence + 6-piece TB (`alphazero_v3_iter1000.pt`, EMA) |
 | **AlphaZero Training Corpus** | **8,787,184 transitions** | `1,000` iterations (`resmlp`, `channels=256`, `blocks=6`, `policy=pairwise`, `ema_decay=0.99`, `tb=True`) |
 | **Cython Static Eval (`nmm_engine4_c`)** | **1.45M evals/sec (13.65x)** | `500,000` evals on complex midgame (`1,447,169/s` Cython vs. `106,009/s` pure Python, `benchmark_speed.py`) |
 | **Cython Move Gen (`nmm_engine4_c`)** | **7.36M moves/sec (3.95x)** | `50,000` iters × 3 game phases (`192,018` states/s vs. pure Python, `benchmark_speed.py`) |
-| **Cython Full Search (`NMMGrandmasterEngine4`)** | **44.7 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`134,144` nodes, `127,339` evals) |
+| **Cython Alpha-Beta Search (`nmm_engine4.py`)** | **44.7 kNPS** | `3.00s` iterative-deepening negamax on complex midgame (`134,144` nodes, `127,339` evals) |
 | **Self-Play Rollout Throughput** | **288,647 trans/s (3.46x)** | `200` games / `12,005` transitions (`0.042s` Cython vs. `0.144s` pure Python, `alphazero_selfplay.py --benchmark`) |
 | **Endgame Tablebase (`tablebase.py` / `tb.bin`)** | **7,694,283 positions** | Exact 6-piece retrograde WDL/DTZ tablebase used for leaf resolution in MCTS (`tb=True`) and alpha-beta |
 
@@ -37,7 +37,7 @@ A game-playing suite for a **23-position Nine Men's Morris variant**, pairing a 
 4. **6-Piece Retrograde Tablebase Leaf Resolution (`tablebase.py` + `alphazero_mcts.py`):**
    During MCTS expansion (`use_tablebase=True`), any leaf reaching `<= 6` total pieces with `0` drops remaining resolves directly against `tb.bin` (`7,694,283` canonical positions), replacing noisy neural value estimates with exact endgame values.
 5. **Paired-Opening Evaluation Harness (`alphazero_eval.py`):**
-   Supports alternating White/Black paired openings (`--opening-plies 4`) against both the pure-Python baseline (`--opponent toy`) and full Depth-7 Cython Engine4 (`--opponent grandmaster`), as well as checkpoint-vs-checkpoint Arena matches (`--vs-checkpoint`).
+   Supports alternating White/Black paired openings (`--opening-plies 4`) against both the pure-Python baseline (`--opponent toy`) and the Depth-7 optimized Cython alpha-beta engine (`--opponent grandmaster`: TT, LMR, killer/history, quiescence, opening book, 6-piece TB), as well as checkpoint-vs-checkpoint Arena matches (`--vs-checkpoint`).
 
 ---
 
@@ -86,7 +86,7 @@ python alphazero_train.py --arch resmlp --channels 256 --blocks 6 --iterations 1
 # Pure-Python vs. Cython move-gen, static eval, and search throughput
 python benchmark_speed.py
 
-# Evaluate against Depth-7 Cython Engine4 (paired openings)
+# Evaluate against Depth-7 optimized Cython alpha-beta engine (paired openings)
 python alphazero_eval.py --checkpoint checkpoints/alphazero_best.pt --opponent grandmaster --depth 7 --games 40 --sims 200 --opening-plies 4
 
 # Head-to-head Arena between two checkpoints
